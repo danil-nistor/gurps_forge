@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'armor_data.dart';
 import 'calculator_service.dart';
@@ -838,7 +838,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
             else ...[
               DropdownButtonFormField<ArmorMaterial>(
                 isExpanded: true,
-                value: _sharedMaterial,
+                initialValue: _sharedMaterial,
                 items: sharedMats.map((m) {
                   final effCm = m.effectiveCm(widget.campaignTl);
                   return DropdownMenuItem(
@@ -1167,7 +1167,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
               const SizedBox(height: 8),
               DropdownButtonFormField<ArmorMaterial>(
                 isExpanded: true,
-                value: zoneValidMats.contains(p.material) ? p.material : null,
+                initialValue: zoneValidMats.contains(p.material) ? p.material : null,
                 items: zoneValidMats.map((m) {
                   final effCm = m.effectiveCm(widget.campaignTl);
                   return DropdownMenuItem(
