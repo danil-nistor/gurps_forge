@@ -1,14 +1,19 @@
-import 'dart:convert';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:provider/provider.dart';
 import 'armor_data.dart';
 import 'calculator_service.dart';
-import 'package:flutter/services.dart';
+import 'kit_state.dart';
 import 'models.dart';
 
 
 void main() {
-  runApp(const GurpsArmorApp());
+  runApp(
+    ChangeNotifierProvider(
+      create: (_) => KitState()..loadPresets(),
+      child: const GurpsArmorApp(),
+    ),
+  );
 }
 
 class GurpsArmorApp extends StatelessWidget {
@@ -29,85 +34,37 @@ class GurpsArmorApp extends StatelessWidget {
   }
 }
 
-class ArmorDashboardScreen extends StatefulWidget {
+class ArmorDashboardScreen extends StatelessWidget {
   const ArmorDashboardScreen({super.key});
 
-  @override
-  State<ArmorDashboardScreen> createState() => _ArmorDashboardScreenState();
-}
-
-class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
-  static const _storageKey = 'gurps_armor_presets_v1';
-
-  int _campaignTl = 8;
-  final List<ArmorLayer> _layers = [];
-  List<ArmorPreset> _presets = [];
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPresetsFromDisk();
-  }
-
-  Future<void> _loadPresetsFromDisk() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_storageKey);
-      if (raw == null) return;
-      final list = jsonDecode(raw) as List;
-      if (!mounted) return;
-      setState(() {
-        _presets = list
-            .map((e) => ArmorPreset.fromJson(e as Map<String, dynamic>))
-            .toList();
-      });
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Не удалось загрузить сохранённые пресеты (повреждённый JSON)')),
-      );
-    }
-  }
-
-  Future<void> _persistPresetsToDisk() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_storageKey, jsonEncode(_presets.map((p) => p.toJson()).toList()));
-  }
-
-  Future<void> _openSavePresetDialog() async {
-    if (_layers.isEmpty) {
+  Future<void> _openSavePresetDialog(BuildContext context) async {
+    final state = context.read<KitState>();
+    if (state.layers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Сначала добавьте хотя бы один слой брони')),
       );
       return;
     }
+
     final name = await showDialog<String>(
       context: context,
       builder: (_) => const _SavePresetDialog(),
     );
     if (name == null || name.isEmpty) return;
 
-    setState(() {
-      _presets.removeWhere((p) => p.name == name);
-      _presets.add(ArmorPreset(
-        name: name,
-        campaignTl: _campaignTl,
-        layers: List<ArmorLayer>.from(_layers),
-      ));
-    });
-    await _persistPresetsToDisk();
-    if (mounted) {
+    await state.saveCurrentAsPreset(name);
+    if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Пресет «$name» сохранён')),
       );
     }
   }
 
-  void _openPresetsBottomSheet() {
+  void _openPresetsBottomSheet(BuildContext context) {
     showModalBottomSheet(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
+      builder: (ctx) => Consumer<KitState>(
+        builder: (ctx, state, _) {
           return SafeArea(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -117,11 +74,14 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text('Сохранённые комплекты', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      const Text(
+                        'Сохранённые комплекты',
+                        style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                      ),
                       FilledButton.icon(
                         onPressed: () {
                           Navigator.of(ctx).pop();
-                          _openSavePresetDialog();
+                          _openSavePresetDialog(context);
                         },
                         icon: const Icon(Icons.save),
                         label: const Text('Сохранить текущий'),
@@ -129,7 +89,7 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  if (_presets.isEmpty)
+                  if (state.presets.isEmpty)
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 24),
                       child: Text('Сохранённых пресетов пока нет.'),
@@ -138,28 +98,24 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
                     Flexible(
                       child: ListView.builder(
                         shrinkWrap: true,
-                        itemCount: _presets.length,
+                        itemCount: state.presets.length,
                         itemBuilder: (_, idx) {
-                          final preset = _presets[idx];
+                          final preset = state.presets[idx];
                           return ListTile(
-                            title: Text(preset.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-                            subtitle: Text('ТУ ${preset.campaignTl} • Слоёв: ${preset.layers.length}'),
+                            title: Text(
+                              preset.name,
+                              style: const TextStyle(fontWeight: FontWeight.bold),
+                            ),
+                            subtitle: Text(
+                              'ТУ ${preset.campaignTl} • Слоёв: ${preset.layers.length}',
+                            ),
                             onTap: () {
-                              setState(() {
-                                _campaignTl = preset.campaignTl;
-                                _layers
-                                  ..clear()
-                                  ..addAll(preset.layers);
-                              });
+                              state.applyPreset(preset);
                               Navigator.of(ctx).pop();
                             },
                             trailing: IconButton(
                               icon: const Icon(Icons.delete_outline),
-                              onPressed: () async {
-                                setState(() => _presets.removeAt(idx));
-                                setSheetState(() {});
-                                await _persistPresetsToDisk();
-                              },
+                              onPressed: () => state.deletePreset(idx),
                             ),
                           );
                         },
@@ -174,46 +130,34 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
     );
   }
 
-  void _openLayerEditor({ArmorLayer? existingLayer, int? editIndex}) async {
+  Future<void> _openLayerEditor(
+    BuildContext context, {
+    ArmorLayer? existingLayer,
+    int? editIndex,
+  }) async {
+    final state = context.read<KitState>();
     final resultLayer = await Navigator.of(context).push<ArmorLayer>(
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => LayerBuilderScreen(
-          campaignTl: _campaignTl,
-          layerNumber: editIndex != null ? editIndex + 1 : _layers.length + 1,
+          campaignTl: state.campaignTl,
+          layerNumber: editIndex != null ? editIndex + 1 : state.layers.length + 1,
           initialLayer: existingLayer,
         ),
       ),
     );
     if (resultLayer != null) {
-      setState(() {
-        if (editIndex != null) {
-          _layers[editIndex] = resultLayer;
-        } else {
-          _layers.add(resultLayer);
-        }
-      });
+      if (editIndex != null) {
+        state.updateLayer(editIndex, resultLayer);
+      } else {
+        state.addLayer(resultLayer);
+      }
     }
   }
 
-  void _removeLayer(int index) {
-    setState(() {
-      _layers.removeAt(index);
-      if (_layers.isNotEmpty && _layers.first.insertedInPrev) {
-        final first = _layers.first;
-        _layers[0] = ArmorLayer(
-          id: first.id,
-          isUniformMaterial: first.isUniformMaterial,
-          tacticalWebbing: first.tacticalWebbing,
-          insertedInPrev: false,
-          parts: first.parts,
-        );
-      }
-    });
-  }
-
-  Future<void> _openGcsExportDialog() async {
-    if (_layers.isEmpty) {
+  Future<void> _openGcsExportDialog(BuildContext context) async {
+    final state = context.read<KitState>();
+    if (state.layers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Сначала добавьте хотя бы один слой брони')),
       );
@@ -223,23 +167,34 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
     final copied = await showDialog<bool>(
       context: context,
       builder: (_) => _GcsExportDialog(
-        layers: _layers,
-        campaignTl: _campaignTl,
+        layers: state.layers,
+        campaignTl: state.campaignTl,
       ),
     );
 
-    if (copied == true && mounted) {
+    if (copied == true && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('XML скопирован в буфер обмена!')),
       );
     }
   }
 
-
   @override
   Widget build(BuildContext context) {
-    final result = ArmorCalculatorService.calculateKit(_layers, _campaignTl);
-    final hasTlMismatch = _layers.any((l) => l.maxRequiredTl > _campaignTl);
+    final state = context.watch<KitState>();
+    final pendingError = state.consumePendingError();
+    if (pendingError != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(pendingError)),
+          );
+        }
+      });
+    }
+
+    final result = state.result;
+    final hasTlMismatch = state.hasTlMismatch;
 
     return DefaultTabController(
       length: 2,
@@ -250,25 +205,25 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
             IconButton(
               tooltip: 'Экспорт в GCS (XML)',
               icon: const Icon(Icons.code),
-              onPressed: _openGcsExportDialog,
+              onPressed: () => _openGcsExportDialog(context),
             ),
             IconButton(
               tooltip: 'Пресеты комплектов',
               icon: const Icon(Icons.bookmarks_outlined),
-              onPressed: _openPresetsBottomSheet,
+              onPressed: () => _openPresetsBottomSheet(context),
             ),
             Padding(
               padding: const EdgeInsets.only(right: 12),
               child: Row(
                 children: [
                   DropdownButton<int>(
-                    value: _campaignTl,
+                    value: state.campaignTl,
                     underline: const SizedBox(),
                     items: List.generate(7, (i) => i + 6)
                         .map((tl) => DropdownMenuItem(value: tl, child: Text('ТУ $tl')))
                         .toList(),
                     onChanged: (val) {
-                      if (val != null) setState(() => _campaignTl = val);
+                      if (val != null) state.setCampaignTl(val);
                     },
                   ),
                 ],
@@ -290,7 +245,7 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
                 color: Theme.of(context).colorScheme.errorContainer,
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 child: Text(
-                  'Внимание: в комплекте есть материалы выше ТУ $_campaignTl!',
+                  'Внимание: в комплекте есть материалы выше ТУ ${state.campaignTl}!',
                   style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
                 ),
               ),
@@ -299,10 +254,14 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
               child: TabBarView(
                 children: [
                   _LayersTab(
-                    layers: _layers,
-                    campaignTl: _campaignTl,
-                    onEdit: (idx) => _openLayerEditor(existingLayer: _layers[idx], editIndex: idx),
-                    onDelete: _removeLayer,
+                    layers: state.layers,
+                    campaignTl: state.campaignTl,
+                    onEdit: (idx) => _openLayerEditor(
+                      context,
+                      existingLayer: state.layers[idx],
+                      editIndex: idx,
+                    ),
+                    onDelete: state.removeLayer,
                   ),
                   _ZonesTab(result: result),
                 ],
@@ -311,9 +270,9 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => _openLayerEditor(),
+          onPressed: () => _openLayerEditor(context),
           icon: const Icon(Icons.add),
-          label: Text('Добавить слой #${_layers.length + 1}'),
+          label: Text('Добавить слой #${state.layers.length + 1}'),
         ),
       ),
     );
