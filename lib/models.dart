@@ -169,7 +169,7 @@ class ArmorLayer {
   }
 
   int get maxRequiredTl {
-    if (parts.isEmpty) return 6;
+    if (parts.isEmpty) return 0;
     return parts.map((p) => p.material.tl).reduce((a, b) => a > b ? a : b);
   }
 
@@ -251,6 +251,7 @@ class ZoneSummary {
   final String subZone;
   final int drMain;
   final int drOther;
+  final Map<String, int> extraDrByGroup;
   final String damageTypeNote;
   final double totalInch;
   final double comfortInch;
@@ -265,6 +266,7 @@ class ZoneSummary {
     required this.subZone,
     required this.drMain,
     required this.drOther,
+    this.extraDrByGroup = const {},
     required this.damageTypeNote,
     required this.totalInch,
     required this.comfortInch,

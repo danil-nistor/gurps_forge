@@ -129,6 +129,65 @@ class ArmorCalculatorService {
     return (wTotal, pTotal);
   }
 
+  static String _groupKeyForMode(String? specialMode) {
+    switch (specialMode) {
+      case 'lasers_only':
+      case 'burn_only':
+        return 'burn';
+      case 'cr_only':
+        return 'cr';
+      case 'pi_cut_imp':
+        return 'pi_cut_imp';
+      case 'pi_cut':
+      default:
+        return 'pi_cut';
+    }
+  }
+
+  static List<String> _damageTypesForGroup(String groupKey) {
+    switch (groupKey) {
+      case 'burn':
+        return const ['burn'];
+      case 'cr':
+        return const ['cr'];
+      case 'pi_cut_imp':
+        return const ['pi', 'cut', 'imp'];
+      case 'pi_cut':
+      default:
+        return const ['pi', 'cut'];
+    }
+  }
+
+  static Map<String, int> _calcExtraDrByGroup(List<ZoneLayerEntry> entries) {
+    final map = <String, int>{};
+    for (final e in entries) {
+      final extra = e.drMain - e.drOther;
+      if (extra <= 0) continue;
+      final group = _groupKeyForMode(e.specialMode);
+      map[group] = (map[group] ?? 0) + extra;
+    }
+    const order = ['pi_cut', 'pi_cut_imp', 'cr', 'burn'];
+    final sorted = <String, int>{};
+    for (final key in order) {
+      final val = map[key];
+      if (val != null && val > 0) sorted[key] = val;
+    }
+    for (final e in map.entries) {
+      if (!sorted.containsKey(e.key) && e.value > 0) {
+        sorted[e.key] = e.value;
+      }
+    }
+    return sorted;
+  }
+
+  static bool _sameExtraDrMap(Map<String, int> a, Map<String, int> b) {
+    if (a.length != b.length) return false;
+    for (final e in a.entries) {
+      if (b[e.key] != e.value) return false;
+    }
+    return true;
+  }
+
   static String _buildDamageTypeNote(List<ZoneLayerEntry> entries) {
     final specialLayers = entries.where((e) => e.drOther != e.drMain).toList();
     if (specialLayers.isEmpty) return '';
@@ -141,6 +200,9 @@ class ArmorCalculatorService {
           return ' (основной DR от огня/жара burn)';
         case 'cr_only':
           return ' (основной DR от дробящего cr)';
+        case 'pi_cut_imp':
+          return ' (основной DR от pi/cut/imp)';
+        case 'pi_cut':
         default:
           return ' (основной DR от pi/cut)';
       }
@@ -250,24 +312,25 @@ class ArmorCalculatorService {
           for (final (szName, szSub) in fullSuitSubzones) {
             addToZone(szName, szSub, entry);
           }
-        } else if (p.partName == 'Vitals (Trauma Plate)') {
-          final sides = p.tag == 'Full' ? ['Front', 'Back'] : [p.tag];
-          for (final side in sides) {
-            final vitalsKey = ('Vitals (Trauma Plate)', side);
-            final chestKey = ('Chest', side);
-            if (!zoneMap.containsKey(vitalsKey) && zoneMap.containsKey(chestKey)) {
-              for (final existing in zoneMap[chestKey]!) {
-                addToZone('Vitals (Trauma Plate)', side, existing);
-              }
-            }
-            addToZone('Vitals (Trauma Plate)', side, entry);
-          }
         } else if (spec.type == 'fb' && p.tag == 'Full') {
           addToZone(p.partName, 'Front', entry);
           addToZone(p.partName, 'Back', entry);
         } else {
           addToZone(p.partName, p.tag, entry);
         }
+      }
+    }
+
+    // Наследование всех слоёв Chest зоной Vitals (Trauma Plate) независимо от порядка слоёв
+    for (final side in const ['Front', 'Back']) {
+      final vitalsKey = ('Vitals (Trauma Plate)', side);
+      final chestKey = ('Chest', side);
+      if (zoneMap.containsKey(vitalsKey) && zoneMap.containsKey(chestKey)) {
+        final combined = <ZoneLayerEntry>[
+          ...zoneMap[vitalsKey]!,
+          ...zoneMap[chestKey]!,
+        ]..sort((a, b) => a.layerNum.compareTo(b.layerNum));
+        zoneMap[vitalsKey] = combined;
       }
     }
 
@@ -302,11 +365,14 @@ class ArmorCalculatorService {
         worstHoldoutStatus = hStatus;
       }
 
+      final extraDrByGroup = _calcExtraDrByGroup(entries);
+
       summaries.add(ZoneSummary(
         zoneName: zName,
         subZone: zSub,
         drMain: entries.fold<int>(0, (s, e) => s + e.drMain),
         drOther: entries.fold<int>(0, (s, e) => s + e.drOther),
+        extraDrByGroup: extraDrByGroup,
         damageTypeNote: _buildDamageTypeNote(entries),
         totalInch: sumIn,
         comfortInch: comfortIn,
@@ -430,6 +496,9 @@ class ArmorCalculatorService {
     descBuffer.writeln('- Общий вес: ${result.totalWeight.toStringAsFixed(2)} фнт (голова: ${result.headWeight.toStringAsFixed(2)} фнт)');
     descBuffer.writeln('- Общая стоимость: \$${result.totalPrice.toStringAsFixed(0)}');
     descBuffer.writeln('- Итоговый штраф DX: -${result.finalDxPenalty}');
+    if (result.headWeightPenalty > 0) {
+      descBuffer.writeln('- Штраф Per (вес головы): -${result.headWeightPenalty}');
+    }
     descBuffer.writeln('- Худший Holdout: ${result.worstHoldoutStatus}');
 
     final singleLimbs = result.zones
@@ -455,7 +524,7 @@ class ArmorCalculatorService {
       byZoneName.putIfAbsent(z.zoneName, () => []).add(z);
     }
 
-    final List<({String loc, int drMain, int drOther, String sideSuffix, Set<String> modes})> mergedEntries = [];
+    final List<({String loc, int drOther, String sideSuffix, Map<String, int> extraDrByGroup})> mergedEntries = [];
 
     byZoneName.forEach((zoneName, list) {
       final gcsLoc = _mapZoneToGcsLocation(zoneName);
@@ -463,46 +532,36 @@ class ArmorCalculatorService {
       final back = list.where((z) => z.subZone == 'Back').firstOrNull;
 
       if (front != null && back != null) {
-        final frontModes = front.layers.map((l) => l.specialMode).whereType<String>().toSet();
-        final backModes = back.layers.map((l) => l.specialMode).whereType<String>().toSet();
-
-        if (front.drMain == back.drMain &&
-            front.drOther == back.drOther &&
-            frontModes.length == backModes.length &&
-            frontModes.containsAll(backModes)) {
+        if (front.drOther == back.drOther &&
+            _sameExtraDrMap(front.extraDrByGroup, back.extraDrByGroup)) {
           mergedEntries.add((
             loc: gcsLoc,
-            drMain: front.drMain,
             drOther: front.drOther,
             sideSuffix: '',
-            modes: frontModes,
+            extraDrByGroup: front.extraDrByGroup,
           ));
         } else {
           mergedEntries.add((
             loc: gcsLoc,
-            drMain: front.drMain,
             drOther: front.drOther,
             sideSuffix: 'F',
-            modes: frontModes,
+            extraDrByGroup: front.extraDrByGroup,
           ));
           mergedEntries.add((
             loc: gcsLoc,
-            drMain: back.drMain,
             drOther: back.drOther,
             sideSuffix: 'B',
-            modes: backModes,
+            extraDrByGroup: back.extraDrByGroup,
           ));
         }
       } else {
         for (final z in list) {
           final suffix = z.subZone == 'Front' ? 'F' : (z.subZone == 'Back' ? 'B' : '');
-          final modes = z.layers.map((l) => l.specialMode).whereType<String>().toSet();
           mergedEntries.add((
             loc: gcsLoc,
-            drMain: z.drMain,
             drOther: z.drOther,
             sideSuffix: suffix,
-            modes: modes,
+            extraDrByGroup: z.extraDrByGroup,
           ));
         }
       }
@@ -515,15 +574,13 @@ class ArmorCalculatorService {
         mergedEntries.where((e) => e.loc == 'abdomen').length == 1) {
       final c = mergedEntries[chestIdx];
       final a = mergedEntries[abdIdx];
-      if (c.drMain == a.drMain &&
-          c.drOther == a.drOther &&
+      if (c.drOther == a.drOther &&
           c.sideSuffix == a.sideSuffix &&
-          c.modes.length == a.modes.length &&
-          c.modes.containsAll(a.modes)) {
+          _sameExtraDrMap(c.extraDrByGroup, a.extraDrByGroup)) {
         mergedEntries.removeWhere((e) => e.loc == 'chest' || e.loc == 'abdomen');
         mergedEntries.insert(
           chestIdx < abdIdx ? chestIdx : abdIdx,
-          (loc: 'torso', drMain: c.drMain, drOther: c.drOther, sideSuffix: c.sideSuffix, modes: c.modes),
+          (loc: 'torso', drOther: c.drOther, sideSuffix: c.sideSuffix, extraDrByGroup: c.extraDrByGroup),
         );
       }
     }
@@ -536,20 +593,13 @@ class ArmorCalculatorService {
         buffer.writeln('\t</dr_bonus>');
       }
 
-      final extraDr = entry.drMain - entry.drOther;
-      if (extraDr > 0) {
-        final List<String> dmgTypes;
-        if (entry.modes.contains('lasers_only') || entry.modes.contains('burn_only')) {
-          dmgTypes = ['burn'];
-        } else if (entry.modes.contains('cr_only')) {
-          dmgTypes = ['cr'];
-        } else {
-          dmgTypes = ['pi', 'cut', 'imp'];
-        }
+      for (final bonus in entry.extraDrByGroup.entries) {
+        if (bonus.value <= 0) continue;
+        final dmgTypes = _damageTypesForGroup(bonus.key);
 
         buffer.writeln('\t<dr_bonus>');
         buffer.writeln('\t\t<location>${entry.loc}</location>');
-        buffer.writeln('\t\t<amount>$extraDr${entry.sideSuffix}</amount>');
+        buffer.writeln('\t\t<amount>${bonus.value}${entry.sideSuffix}</amount>');
         for (final dt in dmgTypes) {
           buffer.writeln('\t\t<damage-type>$dt</damage-type>');
         }
@@ -561,6 +611,13 @@ class ArmorCalculatorService {
       buffer.writeln('\t<attribute_bonus>');
       buffer.writeln('\t\t<attribute>dx</attribute>');
       buffer.writeln('\t\t<amount>-${result.finalDxPenalty}</amount>');
+      buffer.writeln('\t</attribute_bonus>');
+    }
+
+    if (result.headWeightPenalty > 0) {
+      buffer.writeln('\t<attribute_bonus>');
+      buffer.writeln('\t\t<attribute>per</attribute>');
+      buffer.writeln('\t\t<amount>-${result.headWeightPenalty}</amount>');
       buffer.writeln('\t</attribute_bonus>');
     }
 

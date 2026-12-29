@@ -50,13 +50,23 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
   }
 
   Future<void> _loadPresetsFromDisk() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_storageKey);
-    if (raw == null) return;
-    final list = jsonDecode(raw) as List;
-    setState(() {
-      _presets = list.map((e) => ArmorPreset.fromJson(e as Map<String, dynamic>)).toList();
-    });
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_storageKey);
+      if (raw == null) return;
+      final list = jsonDecode(raw) as List;
+      if (!mounted) return;
+      setState(() {
+        _presets = list
+            .map((e) => ArmorPreset.fromJson(e as Map<String, dynamic>))
+            .toList();
+      });
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось загрузить сохранённые пресеты (повреждённый JSON)')),
+      );
+    }
   }
 
   Future<void> _persistPresetsToDisk() async {
@@ -71,28 +81,9 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
       );
       return;
     }
-    final controller = TextEditingController();
     final name = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Сохранить пресет'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Название комплекта',
-            hintText: 'Например: Штурмовой скафандр ТУ10',
-          ),
-          onSubmitted: (v) => Navigator.of(ctx).pop(v.trim()),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.of(ctx).pop(), child: const Text('Отмена')),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
-            child: const Text('Сохранить'),
-          ),
-        ],
-      ),
+      builder: (_) => const _SavePresetDialog(),
     );
     if (name == null || name.isEmpty) return;
 
@@ -206,10 +197,22 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
   }
 
   void _removeLayer(int index) {
-    setState(() => _layers.removeAt(index));
+    setState(() {
+      _layers.removeAt(index);
+      if (_layers.isNotEmpty && _layers.first.insertedInPrev) {
+        final first = _layers.first;
+        _layers[0] = ArmorLayer(
+          id: first.id,
+          isUniformMaterial: first.isUniformMaterial,
+          tacticalWebbing: first.tacticalWebbing,
+          insertedInPrev: false,
+          parts: first.parts,
+        );
+      }
+    });
   }
 
-    void _openGcsExportDialog() {
+  Future<void> _openGcsExportDialog() async {
     if (_layers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Сначала добавьте хотя бы один слой брони')),
@@ -217,85 +220,19 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
       return;
     }
 
-    final nameController = TextEditingController(text: 'Комплект брони ТУ $_campaignTl');
-
-    showDialog(
+    final copied = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) {
-          final xmlCode = ArmorCalculatorService.exportToGcsXml(
-            layers: _layers,
-            campaignTl: _campaignTl,
-            itemName: nameController.text.trim().isEmpty
-                ? 'Комплект брони'
-                : nameController.text.trim(),
-          );
-
-          return AlertDialog(
-            title: const Text('Экспорт для GURPS Character Sheet'),
-            content: SizedBox(
-              width: 520,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  TextField(
-                    controller: nameController,
-                    decoration: const InputDecoration(
-                      labelText: 'Название предмета в GCS',
-                      isDense: true,
-                      border: OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => setDialogState(() {}),
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Скопируйте код ниже и вставьте в таблицу снаряжения GCS (Ctrl+V):',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    height: 260,
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: Colors.black54,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.white24),
-                    ),
-                    child: SingleChildScrollView(
-                      child: SelectableText(
-                        xmlCode,
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(),
-                child: const Text('Закрыть'),
-              ),
-              FilledButton.icon(
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: xmlCode));
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('XML скопирован в буфер обмена!')),
-                    );
-                  }
-                },
-                icon: const Icon(Icons.copy),
-                label: const Text('Копировать XML'),
-              ),
-            ],
-          );
-        },
+      builder: (_) => _GcsExportDialog(
+        layers: _layers,
+        campaignTl: _campaignTl,
       ),
     );
+
+    if (copied == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('XML скопирован в буфер обмена!')),
+      );
+    }
   }
 
 
@@ -308,7 +245,7 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('GURPS Armor Calculator'),
+          title: const Text('GURPS Forge'),
           actions: [
             IconButton(
               tooltip: 'Экспорт в GCS (XML)',
@@ -324,7 +261,6 @@ class _ArmorDashboardScreenState extends State<ArmorDashboardScreen> {
               padding: const EdgeInsets.only(right: 12),
               child: Row(
                 children: [
-                  const Text('ТУ: ', style: TextStyle(fontWeight: FontWeight.bold)),
                   DropdownButton<int>(
                     value: _campaignTl,
                     underline: const SizedBox(),
@@ -562,6 +498,10 @@ class _ZonesTab extends StatelessWidget {
         return ' (полн. от огня/жара burn)';
       case 'cr_only':
         return ' (полн. от дробящего cr)';
+      case 'pi_cut':
+        return ' (полн. от pi/cut)';
+      case 'pi_cut_imp':
+        return ' (полн. от pi/cut/imp)';
       default:
         return '';
     }
@@ -657,6 +597,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         _sharedConstruction = _selectedParts.first.construction;
         _sharedHardened = _selectedParts.first.hardened;
       }
+      _syncAndRevalidate();
     }
   }
 
@@ -745,6 +686,23 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       if (maxDr >= minDr) {
         _selectedParts[i] = p.copyWith(dr: p.dr.clamp(minDr, maxDr));
       }
+    }
+
+    final hasTorso = _selectedParts.any(
+      (p) => {'Chest', 'Abdomen', 'Vitals (Trauma Plate)'}.contains(p.partName),
+    );
+    if (!hasTorso) {
+      _tacticalWebbing = false;
+    }
+
+    final canInsertInPrev = widget.layerNumber > 1 &&
+        _selectedParts.any(
+          (p) =>
+              p.material.kind == 'rigid' &&
+              {'Chest', 'Abdomen', 'Groin', 'Vitals (Trauma Plate)'}.contains(p.partName),
+        );
+    if (!canInsertInPrev) {
+      _insertedInPrev = false;
     }
   }
 
@@ -837,6 +795,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               )
             else ...[
               DropdownButtonFormField<ArmorMaterial>(
+                key: ValueKey('shared_${_sharedMaterial?.name ?? "none"}_${widget.campaignTl}'),
                 isExpanded: true,
                 initialValue: _sharedMaterial,
                 items: sharedMats.map((m) {
@@ -909,7 +868,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               final idx = entry.key;
               final p = entry.value;
               return _ZoneConfigCard(
-                key: ValueKey('${p.partName}_${p.material.name}_${p.construction.name}_${p.tag}_${p.hardened}'),
+                key: ValueKey(p.partName),
                 part: p,
                 campaignTl: widget.campaignTl,
                 isUniformMaterial: _isUniformMaterial,
@@ -1166,6 +1125,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
             if (!widget.isUniformMaterial) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<ArmorMaterial>(
+                key: ValueKey('zone_${p.partName}_${p.material.name}_${widget.campaignTl}'),
                 isExpanded: true,
                 initialValue: zoneValidMats.contains(p.material) ? p.material : null,
                 items: zoneValidMats.map((m) {
@@ -1323,6 +1283,151 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+// ================= ДИАЛОГИ С КОРРЕКТНЫМ DISPOSE КОНТРОЛЛЕРОВ =================
+
+class _SavePresetDialog extends StatefulWidget {
+  const _SavePresetDialog();
+
+  @override
+  State<_SavePresetDialog> createState() => _SavePresetDialogState();
+}
+
+class _SavePresetDialogState extends State<_SavePresetDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Сохранить пресет'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: const InputDecoration(
+          labelText: 'Название комплекта',
+          hintText: 'Например: Штурмовой скафандр ТУ10',
+        ),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Отмена'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: const Text('Сохранить'),
+        ),
+      ],
+    );
+  }
+}
+
+class _GcsExportDialog extends StatefulWidget {
+  final List<ArmorLayer> layers;
+  final int campaignTl;
+
+  const _GcsExportDialog({
+    required this.layers,
+    required this.campaignTl,
+  });
+
+  @override
+  State<_GcsExportDialog> createState() => _GcsExportDialogState();
+}
+
+class _GcsExportDialogState extends State<_GcsExportDialog> {
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(
+      text: 'Комплект брони ТУ ${widget.campaignTl}',
+    );
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final trimmedName = _nameController.text.trim();
+    final xmlCode = ArmorCalculatorService.exportToGcsXml(
+      layers: widget.layers,
+      campaignTl: widget.campaignTl,
+      itemName: trimmedName.isEmpty ? 'Комплект брони' : trimmedName,
+    );
+
+    return AlertDialog(
+      title: const Text('Экспорт для GURPS Character Sheet'),
+      content: SizedBox(
+        width: 520,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: _nameController,
+              decoration: const InputDecoration(
+                labelText: 'Название предмета в GCS',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+            ),
+            const SizedBox(height: 12),
+            const Text(
+              'Скопируйте код ниже и вставьте в таблицу снаряжения GCS (Ctrl+V):',
+              style: TextStyle(fontSize: 12),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              height: 260,
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: Colors.black54,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: Colors.white24),
+              ),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  xmlCode,
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: const Text('Закрыть'),
+        ),
+        FilledButton.icon(
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: xmlCode));
+            if (context.mounted) Navigator.of(context).pop(true);
+          },
+          icon: const Icon(Icons.copy),
+          label: const Text('Копировать XML'),
+        ),
+      ],
     );
   }
 }
