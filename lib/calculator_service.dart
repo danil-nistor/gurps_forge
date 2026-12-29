@@ -93,6 +93,28 @@ class ArmorCalculatorService {
         .toList();
   }
 
+  /// Округляет число до [sigFigs] значащих цифр (например: 3.61 -> 3.6, 2154 -> 2200).
+  static double roundToSigFigs(double value, {int sigFigs = 2}) {
+    if (value == 0 || !value.isFinite) return value;
+    final absVal = value.abs();
+    final magnitude = (log(absVal) / ln10).floor();
+    final factor = pow(10, magnitude - sigFigs + 1).toDouble();
+    final rounded = (value / factor).round() * factor;
+    return double.parse(rounded.toStringAsPrecision(sigFigs));
+  }
+
+  static String formatWeight(double weight, {bool roundStats = false}) {
+    if (!roundStats) return weight.toStringAsFixed(2);
+    if (weight == 0) return '0';
+    final s = roundToSigFigs(weight).toString();
+    return s.endsWith('.0') ? s.substring(0, s.length - 2) : s;
+  }
+
+  static String formatPrice(double price, {bool roundStats = false}) {
+    if (price > 0 && price < 1) return price.toStringAsFixed(2);
+    return price.round().toString();
+  }
+
   static (double weight, double price) calcPartStats({
     required BodyPartSpec part,
     required double mult,
@@ -101,15 +123,23 @@ class ArmorCalculatorService {
     required ConstructionType constType,
     required int campaignTl,
     required int hardened,
+    bool roundStats = false,
   }) {
     final area = part.area * mult;
-    final w = area * mat.wm * constType.cw * dr;
+    final wRaw = area * mat.wm * constType.cw * dr;
     final effHardened = mat.canHardened ? hardened : 0;
-    final p = w * mat.effectiveCm(campaignTl) * constType.cc * (1 + 0.5 * effHardened);
-    return (w, p);
+    final pRaw = wRaw * mat.effectiveCm(campaignTl) * constType.cc * (1 + 0.5 * effHardened);
+    if (roundStats) {
+      return (roundToSigFigs(wRaw), roundToSigFigs(pRaw));
+    }
+    return (wRaw, pRaw);
   }
 
-  static (double weight, double price) calcLayerTotals(ArmorLayer layer, int campaignTl) {
+  static (double weight, double price) calcLayerTotals(
+    ArmorLayer layer,
+    int campaignTl, {
+    bool roundStats = false,
+  }) {
     double wTotal = 0;
     double pTotal = 0;
     for (final p in layer.parts) {
@@ -122,6 +152,7 @@ class ArmorCalculatorService {
         constType: p.construction,
         campaignTl: campaignTl,
         hardened: p.hardened,
+        roundStats: roundStats,
       );
       wTotal += w;
       pTotal += price;
@@ -250,7 +281,7 @@ class ArmorCalculatorService {
     return (totalPen, false, status);
   }
 
-  static ArmorCalculationResult calculateKit(List<ArmorLayer> layers, int campaignTl) {
+  static ArmorCalculationResult calculateKit(List<ArmorLayer> layers, int campaignTl, {bool roundStats = false}) {
     double totalWeight = 0;
     double totalPrice = 0;
     double headWeight = 0;
@@ -280,6 +311,7 @@ class ArmorCalculatorService {
           constType: constType,
           campaignTl: campaignTl,
           hardened: p.hardened,
+          roundStats: roundStats,
         );
         totalWeight += w;
         totalPrice += price;
@@ -441,8 +473,9 @@ class ArmorCalculatorService {
     required List<ArmorLayer> layers,
     required int campaignTl,
     String itemName = 'Кастомный комплект брони',
+    bool roundStats = false,
   }) {
-    final result = calculateKit(layers, campaignTl);
+    final result = calculateKit(layers, campaignTl, roundStats: roundStats);
     final buffer = StringBuffer();
 
     final maxTl = layers.isEmpty
@@ -468,12 +501,13 @@ class ArmorCalculatorService {
           constType: p.construction,
           campaignTl: campaignTl,
           hardened: p.hardened,
+          roundStats: roundStats,
         );
         final thickMm = (p.dr / p.material.drPerInch) * 25.4;
         final hardSuffix = p.hardened > 0 ? ' (H${p.hardened})' : '';
         descBuffer.writeln(
           '| #$layerNum | ${p.partName} [${p.tag}] | ${p.material.name} (${p.construction.name})$hardSuffix '
-          '| ${p.dr} | ${thickMm.toStringAsFixed(1)} мм | ${w.toStringAsFixed(2)} фнт | \$${price.toStringAsFixed(0)}',
+          '| ${p.dr} | ${thickMm.toStringAsFixed(1)} мм | ${formatWeight(w, roundStats: roundStats)} фнт | \$${formatPrice(price, roundStats: roundStats)}',
         );
       }
     }
@@ -493,8 +527,8 @@ class ArmorCalculatorService {
 
     descBuffer.writeln('');
     descBuffer.writeln('==Итоговые характеристики==');
-    descBuffer.writeln('- Общий вес: ${result.totalWeight.toStringAsFixed(2)} фнт (голова: ${result.headWeight.toStringAsFixed(2)} фнт)');
-    descBuffer.writeln('- Общая стоимость: \$${result.totalPrice.toStringAsFixed(0)}');
+    descBuffer.writeln('- Общий вес: ${formatWeight(result.totalWeight, roundStats: roundStats)} фнт (голова: ${formatWeight(result.headWeight, roundStats: roundStats)} фнт)');
+    descBuffer.writeln('- Общая стоимость: \$${formatPrice(result.totalPrice, roundStats: roundStats)}');
     descBuffer.writeln('- Итоговый штраф DX: -${result.finalDxPenalty}');
     if (result.headWeightPenalty > 0) {
       descBuffer.writeln('- Штраф Per (вес головы): -${result.headWeightPenalty}');
@@ -515,7 +549,7 @@ class ArmorCalculatorService {
     buffer.writeln('<equipment>');
     buffer.writeln('\t<description>${_escapeXml(itemName)}</description>');
     buffer.writeln('\t<value>${result.totalPrice.round()}</value>');
-    buffer.writeln('\t<weight>${result.totalWeight.toStringAsFixed(2)}</weight>');
+    buffer.writeln('\t<weight>${formatWeight(result.totalWeight, roundStats: roundStats)}</weight>');
     buffer.writeln('\t<quantity>1</quantity>');
     buffer.writeln('\t<notes>${_escapeXml(notesList.join(" | "))}</notes>');
 

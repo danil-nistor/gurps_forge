@@ -169,6 +169,7 @@ class ArmorDashboardScreen extends StatelessWidget {
       builder: (_) => _GcsExportDialog(
         layers: state.layers,
         campaignTl: state.campaignTl,
+        roundStats: state.roundStats,
       ),
     );
 
@@ -249,13 +250,18 @@ class ArmorDashboardScreen extends StatelessWidget {
                   style: TextStyle(color: Theme.of(context).colorScheme.onErrorContainer),
                 ),
               ),
-            _SummaryHeaderCard(result: result),
+            _SummaryHeaderCard(
+              result: result,
+              roundStats: state.roundStats,
+              onRoundStatsChanged: state.setRoundStats,
+            ),
             Expanded(
               child: TabBarView(
                 children: [
                   _LayersTab(
                     layers: state.layers,
                     campaignTl: state.campaignTl,
+                    roundStats: state.roundStats,
                     onEdit: (idx) => _openLayerEditor(
                       context,
                       existingLayer: state.layers[idx],
@@ -281,12 +287,22 @@ class ArmorDashboardScreen extends StatelessWidget {
 
 class _SummaryHeaderCard extends StatelessWidget {
   final ArmorCalculationResult result;
+  final bool roundStats;
+  final ValueChanged<bool> onRoundStatsChanged;
 
-  const _SummaryHeaderCard({required this.result});
+  const _SummaryHeaderCard({
+    required this.result,
+    required this.roundStats,
+    required this.onRoundStatsChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final totalW = ArmorCalculatorService.formatWeight(result.totalWeight, roundStats: roundStats);
+    final totalP = ArmorCalculatorService.formatPrice(result.totalPrice, roundStats: roundStats);
+    final headW = ArmorCalculatorService.formatWeight(result.headWeight, roundStats: roundStats);
+
     return Card(
       margin: const EdgeInsets.all(12),
       color: colors.surfaceContainerHighest,
@@ -297,8 +313,8 @@ class _SummaryHeaderCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _MetricTile(label: 'Вес', value: '${result.totalWeight.toStringAsFixed(2)} фнт'),
-                _MetricTile(label: 'Цена', value: '\$${result.totalPrice.toStringAsFixed(0)}'),
+                _MetricTile(label: 'Вес', value: '$totalW фнт'),
+                _MetricTile(label: 'Цена', value: '\$$totalP'),
                 _MetricTile(
                   label: 'Штраф DX',
                   value: '-${result.finalDxPenalty}',
@@ -311,14 +327,41 @@ class _SummaryHeaderCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (result.headWeight > 0) ...[
-              const Divider(height: 16),
-              Text(
-                'Голова: ${result.headWeight.toStringAsFixed(2)} фнт'
-                '${result.headWeightPenalty > 0 ? " (штраф -${result.headWeightPenalty} к DX/Per)" : ""}',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
+            const Divider(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Expanded(
+                  child: result.headWeight > 0
+                      ? Text(
+                          'Голова: $headW фнт'
+                          '${result.headWeightPenalty > 0 ? " (штраф -${result.headWeightPenalty} к DX/Per)" : ""}',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Округлять вес/цену (2 зн. цифры)',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(width: 6),
+                    SizedBox(
+                      height: 28,
+                      child: FittedBox(
+                        fit: BoxFit.contain,
+                        child: Switch(
+                          value: roundStats,
+                          onChanged: onRoundStatsChanged,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -354,12 +397,14 @@ class _MetricTile extends StatelessWidget {
 class _LayersTab extends StatelessWidget {
   final List<ArmorLayer> layers;
   final int campaignTl;
+  final bool roundStats;
   final void Function(int) onEdit;
   final void Function(int) onDelete;
 
   const _LayersTab({
     required this.layers,
     required this.campaignTl,
+    required this.roundStats,
     required this.onEdit,
     required this.onDelete,
   });
@@ -376,7 +421,7 @@ class _LayersTab extends StatelessWidget {
       itemCount: layers.length,
       itemBuilder: (context, index) {
         final layer = layers[index];
-        final (w, p) = ArmorCalculatorService.calcLayerTotals(layer, campaignTl);
+        final (w, p) = ArmorCalculatorService.calcLayerTotals(layer, campaignTl, roundStats: roundStats);
         return Card(
           margin: const EdgeInsets.only(bottom: 10),
           clipBehavior: Clip.antiAlias,
@@ -431,7 +476,7 @@ class _LayersTab extends StatelessWidget {
                   }),
                   const SizedBox(height: 6),
                   Text(
-                    'Итого по слою: ${w.toStringAsFixed(2)} фнт | \$${p.toStringAsFixed(0)}',
+                    'Итого по слою: ${ArmorCalculatorService.formatWeight(w, roundStats: roundStats)} фнт | \$${ArmorCalculatorService.formatPrice(p, roundStats: roundStats)}',
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ],
@@ -1295,10 +1340,12 @@ class _SavePresetDialogState extends State<_SavePresetDialog> {
 class _GcsExportDialog extends StatefulWidget {
   final List<ArmorLayer> layers;
   final int campaignTl;
+  final bool roundStats;
 
   const _GcsExportDialog({
     required this.layers,
     required this.campaignTl,
+    required this.roundStats,
   });
 
   @override
@@ -1329,6 +1376,7 @@ class _GcsExportDialogState extends State<_GcsExportDialog> {
       layers: widget.layers,
       campaignTl: widget.campaignTl,
       itemName: trimmedName.isEmpty ? 'Комплект брони' : trimmedName,
+      roundStats: widget.roundStats,
     );
 
     return AlertDialog(

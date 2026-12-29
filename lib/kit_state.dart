@@ -7,14 +7,17 @@ import 'models.dart';
 
 class KitState extends ChangeNotifier {
   static const _storageKey = 'gurps_armor_presets_v1';
+  static const _roundStatsKey = 'gurps_round_stats_v1';
 
   int _campaignTl = 8;
+  bool _roundStats = false;
   final List<ArmorLayer> _layers = [];
   List<ArmorPreset> _presets = [];
   ArmorCalculationResult _cachedResult = ArmorCalculatorService.calculateKit(const [], 8);
   String? _pendingError;
 
   int get campaignTl => _campaignTl;
+  bool get roundStats => _roundStats;
   UnmodifiableListView<ArmorLayer> get layers => UnmodifiableListView(_layers);
   UnmodifiableListView<ArmorPreset> get presets => UnmodifiableListView(_presets);
   ArmorCalculationResult get result => _cachedResult;
@@ -27,14 +30,23 @@ class KitState extends ChangeNotifier {
   }
 
   void _recalculate() {
-    _cachedResult = ArmorCalculatorService.calculateKit(_layers, _campaignTl);
+    _cachedResult = ArmorCalculatorService.calculateKit(
+      _layers,
+      _campaignTl,
+      roundStats: _roundStats,
+    );
   }
 
   Future<void> loadPresets() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      _roundStats = prefs.getBool(_roundStatsKey) ?? false;
       final raw = prefs.getString(_storageKey);
-      if (raw == null) return;
+      if (raw == null) {
+        _recalculate();
+        notifyListeners();
+        return;
+      }
       final list = jsonDecode(raw) as List;
       _presets = list
           .map((e) => ArmorPreset.fromJson(e as Map<String, dynamic>))
@@ -59,6 +71,15 @@ class KitState extends ChangeNotifier {
     _campaignTl = tl;
     _recalculate();
     notifyListeners();
+  }
+
+  Future<void> setRoundStats(bool value) async {
+    if (_roundStats == value) return;
+    _roundStats = value;
+    _recalculate();
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_roundStatsKey, value);
   }
 
   void addLayer(ArmorLayer layer) {
