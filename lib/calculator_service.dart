@@ -344,6 +344,12 @@ class ArmorCalculatorService {
           for (final (szName, szSub) in fullSuitSubzones) {
             addToZone(szName, szSub, entry);
           }
+        } else if (p.partName == 'Torso') {
+          final sides = p.tag == 'Full' ? const ['Front', 'Back'] : [p.tag];
+          for (final side in sides) {
+            addToZone('Chest', side, entry);
+            addToZone('Abdomen', side, entry);
+          }
         } else if (spec.type == 'fb' && p.tag == 'Full') {
           addToZone(p.partName, 'Front', entry);
           addToZone(p.partName, 'Back', entry);
@@ -353,16 +359,29 @@ class ArmorCalculatorService {
       }
     }
 
-    // Наследование всех слоёв Chest зоной Vitals (Trauma Plate) независимо от порядка слоёв
-    for (final side in const ['Front', 'Back']) {
-      final vitalsKey = ('Vitals (Trauma Plate)', side);
-      final chestKey = ('Chest', side);
-      if (zoneMap.containsKey(vitalsKey) && zoneMap.containsKey(chestKey)) {
+    // Наследование родительских слоёв вложенными зонами независимо от порядка слоёв
+    void inheritParent(String parentZone, String parentSub, String childZone, String childSub) {
+      final childKey = (childZone, childSub);
+      final parentKey = (parentZone, parentSub);
+      if (zoneMap.containsKey(childKey) && zoneMap.containsKey(parentKey)) {
         final combined = <ZoneLayerEntry>[
-          ...zoneMap[vitalsKey]!,
-          ...zoneMap[chestKey]!,
+          ...zoneMap[childKey]!,
+          ...zoneMap[parentKey]!,
         ]..sort((a, b) => a.layerNum.compareTo(b.layerNum));
-        zoneMap[vitalsKey] = combined;
+        zoneMap[childKey] = combined;
+      }
+    }
+
+    for (final side in const ['Front', 'Back']) {
+      inheritParent('Chest', side, 'Vitals (Trauma Plate)', side);
+    }
+    for (final sub in const ['Pair', 'Single']) {
+      inheritParent('Face', 'Full', 'Eyes', sub);
+      for (final child in const ['Shoulders', 'Upper Arms', 'Elbows', 'Forearms']) {
+        inheritParent('Arms', sub, child, sub);
+      }
+      for (final child in const ['Thighs', 'Knees', 'Shins']) {
+        inheritParent('Legs', sub, child, sub);
       }
     }
 
@@ -455,6 +474,22 @@ class ArmorCalculatorService {
         return 'legs';
       case 'Feet':
         return 'feet';
+      case 'Eyes':
+        return 'eyes';
+      case 'Shoulders':
+        return 'shoulders';
+      case 'Upper Arms':
+        return 'upper arms';
+      case 'Elbows':
+        return 'elbows';
+      case 'Forearms':
+        return 'forearms';
+      case 'Thighs':
+        return 'thighs';
+      case 'Knees':
+        return 'knees';
+      case 'Shins':
+        return 'shins';
       default:
         return zoneName.toLowerCase();
     }

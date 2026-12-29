@@ -68,23 +68,22 @@ class GurpsArmorApp extends StatelessWidget {
             children: [
               SizedBox(
                 height: 36,
-                child: 
-                  WindowCaption(
-                    brightness: Theme.of(context).brightness,
-                    backgroundColor: Theme.of(context).colorScheme.surface,
-                    title: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.shield_outlined,
-                          size: 16,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        const Text('GURPS Forge'),
-                      ],
-                    ),
+                child: WindowCaption(
+                  brightness: Theme.of(context).brightness,
+                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  title: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.shield_outlined,
+                        size: 16,
+                        color: Theme.of(context).colorScheme.primary,
+                      ),
+                      const SizedBox(width: 8),
+                      const Text('GURPS Forge'),
+                    ],
                   ),
+                ),
               ),
               Expanded(child: child ?? const SizedBox.shrink()),
             ],
@@ -635,6 +634,23 @@ class _ZonesTab extends StatelessWidget {
 
 // ================= ЭКРАН ДОБАВЛЕНИЯ / РЕДАКТИРОВАНИЯ СЛОЯ =================
 
+class _DrHierarchyNode {
+  final String name;
+  final List<_DrHierarchyNode> children;
+  final List<String> requiredLeaves;
+  final List<String> allLeaves;
+
+  const _DrHierarchyNode({
+    required this.name,
+    this.children = const [],
+    required this.requiredLeaves,
+    required this.allLeaves,
+  });
+
+  bool get isLeaf => children.isEmpty;
+}
+
+
 class LayerBuilderScreen extends StatefulWidget {
   final int campaignTl;
   final int layerNumber;
@@ -652,7 +668,131 @@ class LayerBuilderScreen extends StatefulWidget {
 }
 
 class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
+  static const Map<String, List<String>> _groupLeafZones = {
+    'Abdomen': ['Abdomen', 'Groin'],
+    'Torso': ['Chest', 'Abdomen', 'Groin'],
+    'Arms': ['Shoulders', 'Upper Arms', 'Elbows', 'Forearms'],
+    'Legs': ['Thighs', 'Knees', 'Shins'],
+    'Full Suit (no H/F)': [
+      'Neck',
+      'Chest',
+      'Abdomen',
+      'Groin',
+      'Shoulders',
+      'Upper Arms',
+      'Elbows',
+      'Forearms',
+      'Thighs',
+      'Knees',
+      'Shins',
+    ],
+  };
+
+  static const Map<String, List<String>> _optionalOverlays = {
+    'Face': ['Eyes'],
+    'Chest': ['Vitals (Trauma Plate)'],
+  };
+
+  static const List<_DrHierarchyNode> _drForest = [
+    _DrHierarchyNode(
+      name: 'Skull',
+      requiredLeaves: ['Skull'],
+      allLeaves: ['Skull'],
+    ),
+    _DrHierarchyNode(
+      name: 'Face',
+      requiredLeaves: ['Face'],
+      allLeaves: ['Face', 'Eyes'],
+      children: [
+        _DrHierarchyNode(name: 'Face', requiredLeaves: ['Face'], allLeaves: ['Face']),
+        _DrHierarchyNode(name: 'Eyes', requiredLeaves: ['Eyes'], allLeaves: ['Eyes']),
+      ],
+    ),
+    _DrHierarchyNode(
+      name: 'Full Suit (no H/F)',
+      requiredLeaves: [
+        'Neck', 'Chest', 'Abdomen', 'Groin',
+        'Shoulders', 'Upper Arms', 'Elbows', 'Forearms',
+        'Thighs', 'Knees', 'Shins',
+      ],
+      allLeaves: [
+        'Neck', 'Chest', 'Vitals (Trauma Plate)', 'Abdomen', 'Groin',
+        'Shoulders', 'Upper Arms', 'Elbows', 'Forearms',
+        'Thighs', 'Knees', 'Shins',
+      ],
+      children: [
+        _DrHierarchyNode(name: 'Neck', requiredLeaves: ['Neck'], allLeaves: ['Neck']),
+        _DrHierarchyNode(
+          name: 'Torso',
+          requiredLeaves: ['Chest', 'Abdomen', 'Groin'],
+          allLeaves: ['Chest', 'Vitals (Trauma Plate)', 'Abdomen', 'Groin'],
+          children: [
+            _DrHierarchyNode(
+              name: 'Chest',
+              requiredLeaves: ['Chest'],
+              allLeaves: ['Chest', 'Vitals (Trauma Plate)'],
+              children: [
+                _DrHierarchyNode(name: 'Chest', requiredLeaves: ['Chest'], allLeaves: ['Chest']),
+                _DrHierarchyNode(
+                  name: 'Vitals (Trauma Plate)',
+                  requiredLeaves: ['Vitals (Trauma Plate)'],
+                  allLeaves: ['Vitals (Trauma Plate)'],
+                ),
+              ],
+            ),
+            _DrHierarchyNode(
+              name: 'Abdomen',
+              requiredLeaves: ['Abdomen'],
+              allLeaves: ['Abdomen', 'Groin'],
+              children: [
+                _DrHierarchyNode(name: 'Abdomen', requiredLeaves: ['Abdomen'], allLeaves: ['Abdomen']),
+                _DrHierarchyNode(name: 'Groin', requiredLeaves: ['Groin'], allLeaves: ['Groin']),
+              ],
+            ),
+          ],
+        ),
+        _DrHierarchyNode(
+          name: 'Arms',
+          requiredLeaves: ['Shoulders', 'Upper Arms', 'Elbows', 'Forearms'],
+          allLeaves: ['Shoulders', 'Upper Arms', 'Elbows', 'Forearms'],
+          children: [
+            _DrHierarchyNode(name: 'Shoulders', requiredLeaves: ['Shoulders'], allLeaves: ['Shoulders']),
+            _DrHierarchyNode(name: 'Upper Arms', requiredLeaves: ['Upper Arms'], allLeaves: ['Upper Arms']),
+            _DrHierarchyNode(name: 'Elbows', requiredLeaves: ['Elbows'], allLeaves: ['Elbows']),
+            _DrHierarchyNode(name: 'Forearms', requiredLeaves: ['Forearms'], allLeaves: ['Forearms']),
+          ],
+        ),
+        _DrHierarchyNode(
+          name: 'Legs',
+          requiredLeaves: ['Thighs', 'Knees', 'Shins'],
+          allLeaves: ['Thighs', 'Knees', 'Shins'],
+          children: [
+            _DrHierarchyNode(name: 'Thighs', requiredLeaves: ['Thighs'], allLeaves: ['Thighs']),
+            _DrHierarchyNode(name: 'Knees', requiredLeaves: ['Knees'], allLeaves: ['Knees']),
+            _DrHierarchyNode(name: 'Shins', requiredLeaves: ['Shins'], allLeaves: ['Shins']),
+          ],
+        ),
+      ],
+    ),
+    _DrHierarchyNode(
+      name: 'Hands',
+      requiredLeaves: ['Hands'],
+      allLeaves: ['Hands'],
+    ),
+    _DrHierarchyNode(
+      name: 'Feet',
+      requiredLeaves: ['Feet'],
+      allLeaves: ['Feet'],
+    ),
+  ];
+
+  static const TextStyle _chipLabelStyle = TextStyle(
+    fontFeatures: [FontFeature.tabularFigures()],
+  );
+
   final List<ConfiguredPart> _selectedParts = [];
+  final Set<String> _expandedZoneGroups = {};
+  final Set<String> _expandedDrNodes = {};
   bool _isUniformMaterial = true;
   bool _tacticalWebbing = false;
   bool _insertedInPrev = false;
@@ -666,7 +806,13 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     super.initState();
     final init = widget.initialLayer;
     if (init != null) {
-      _selectedParts.addAll(init.parts);
+      for (final p in init.parts) {
+        for (final leafPart in _expandSavedPartToLeaves(p)) {
+          if (!_selectedParts.any((e) => e.partName == leafPart.partName)) {
+            _selectedParts.add(leafPart);
+          }
+        }
+      }
       _isUniformMaterial = init.isUniformMaterial;
       _tacticalWebbing = init.tacticalWebbing;
       _insertedInPrev = init.insertedInPrev;
@@ -675,8 +821,112 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         _sharedConstruction = _selectedParts.first.construction;
         _sharedHardened = _selectedParts.first.hardened;
       }
+      for (final entry in _groupLeafZones.entries) {
+        if (entry.key == 'Full Suit (no H/F)') continue;
+        if (_selectedParts.any((p) => entry.value.contains(p.partName))) {
+          _expandedZoneGroups.add(entry.key);
+        }
+      }
+      for (final entry in _optionalOverlays.entries) {
+        if (_selectedParts.any((p) => entry.value.contains(p.partName))) {
+          _expandedZoneGroups.add(entry.key);
+        }
+      }
+      _autoExpandOverriddenBranches(_drForest);
       _syncAndRevalidate();
     }
+  }
+
+  ConfiguredPart? _findPart(String partName) {
+    for (final p in _selectedParts) {
+      if (p.partName == partName) return p;
+    }
+    return null;
+  }
+
+  List<ConfiguredPart> _expandSavedPartToLeaves(ConfiguredPart p) {
+    final leaves = _groupLeafZones[p.partName];
+    if (leaves == null) return [p];
+    return leaves.map((leafName) {
+      final spec = bodyPartsMap[leafName]!;
+      final String leafTag;
+      final double leafMult;
+      if (spec.type == 'fb') {
+        leafTag = (p.tag == 'Front' || p.tag == 'Back') ? p.tag : 'Full';
+        leafMult = leafTag == 'Full' ? 1.0 : 0.5;
+      } else if (spec.type == 'pair') {
+        leafTag = p.tag == 'Single' ? 'Single' : 'Pair';
+        leafMult = leafTag == 'Pair' ? 1.0 : 0.5;
+      } else {
+        leafTag = 'Full';
+        leafMult = 1.0;
+      }
+      return ConfiguredPart(
+        partName: leafName,
+        mult: leafMult,
+        tag: leafTag,
+        dr: p.dr,
+        material: p.material,
+        construction: p.construction,
+        hardened: p.hardened,
+        isOverridden: false,
+      );
+    }).toList();
+  }
+
+  bool _autoExpandOverriddenBranches(List<_DrHierarchyNode> nodes) {
+    bool anyOverridden = false;
+    for (final node in nodes) {
+      if (node.isLeaf) {
+        final p = _findPart(node.name);
+        if (p != null && p.isOverridden) anyOverridden = true;
+      } else if (_autoExpandOverriddenBranches(node.children)) {
+        _expandedDrNodes.add(node.name);
+        anyOverridden = true;
+      }
+    }
+    return anyOverridden;
+  }
+
+  String _fmtArea(double area) {
+    final s = area.toStringAsFixed(2);
+    if (s.endsWith('.00')) return s.substring(0, s.length - 3);
+    if (s.endsWith('0')) return s.substring(0, s.length - 1);
+    return s;
+  }
+
+  double _sumArea(Iterable<String> zoneNames) =>
+      zoneNames.fold<double>(0.0, (sum, name) => sum + (bodyPartsMap[name]?.area ?? 0.0));
+
+  double _selectedArea(Iterable<String> zoneNames) => zoneNames
+      .where((name) => _selectedParts.any((p) => p.partName == name))
+      .fold<double>(0.0, (sum, name) => sum + (bodyPartsMap[name]?.area ?? 0.0));
+
+  String _dynamicAreaLabel(String groupName, List<String> leaves) {
+    final maxArea = _sumArea(leaves);
+    final selArea = _selectedArea(leaves);
+    if (selArea == 0 || (maxArea - selArea).abs() < 0.001) {
+      return groupName + ' (' + _fmtArea(maxArea) + ')';
+    }
+    return groupName + ' (' + _fmtArea(selArea) + '/' + _fmtArea(maxArea) + ')';
+  }
+
+  String _maxAreaLabel(String groupName, List<String> leaves) {
+    final maxArea = _sumArea(leaves);
+    final maxStr = _fmtArea(maxArea);
+    final widestSel = maxArea.toStringAsFixed(2);
+    return groupName + ' (' + widestSel + '/' + maxStr + ')';
+  }
+
+  Widget _buildFixedWidthLabel(String label, String? reserveLabel) {
+    if (reserveLabel == null) return Text(label, style: _chipLabelStyle);
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Opacity(opacity: 0, child: Text(reserveLabel, style: _chipLabelStyle)),
+        Text(label, style: _chipLabelStyle),
+      ],
+    );
   }
 
   ArmorMaterial get _fallbackMaterial =>
@@ -698,34 +948,460 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     return ArmorCalculatorService.getValidConstructionsForParts(specs, _sharedMaterial!);
   }
 
+  ConfiguredPart? _findParentTemplateFor(String leafName) {
+    ConfiguredPart? search(_DrHierarchyNode node) {
+      if (!node.allLeaves.contains(leafName)) return null;
+      for (final child in node.children) {
+        final deeper = search(child);
+        if (deeper != null) return deeper;
+      }
+      for (final sibling in node.allLeaves) {
+        if (sibling == leafName) continue;
+        final existing = _findPart(sibling);
+        if (existing != null && !existing.isOverridden) return existing;
+      }
+      return null;
+    }
+
+    for (final root in _drForest) {
+      final found = search(root);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
   void _togglePart(BodyPartSpec spec) {
     setState(() {
       final existingIdx = _selectedParts.indexWhere((p) => p.partName == spec.name);
       if (existingIdx >= 0) {
         _selectedParts.removeAt(existingIdx);
       } else {
-        final defaultTag = spec.type == 'fb' ? 'Full' : (spec.type == 'pair' ? 'Pair' : 'Full');
-        final validMats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
-        final initMat = (_isUniformMaterial && _sharedMaterial != null)
-            ? _sharedMaterial!
-            : (validMats.isNotEmpty ? validMats.first : _fallbackMaterial);
-        final initConst = (_isUniformMaterial && _sharedConstruction != null)
-            ? _sharedConstruction!
-            : _defaultConstFor(initMat, spec);
-        final initDr = ArmorCalculatorService.getMinDr(initMat);
-
-        _selectedParts.add(ConfiguredPart(
-          partName: spec.name,
-          mult: 1.0,
-          tag: defaultTag,
-          dr: initDr,
-          material: initMat,
-          construction: initConst,
-          hardened: _isUniformMaterial ? _sharedHardened : 0,
-        ));
+        _addPartIfAbsent(spec);
       }
       _syncAndRevalidate();
     });
+  }
+
+  void _addPartIfAbsent(BodyPartSpec spec) {
+    if (_selectedParts.any((p) => p.partName == spec.name)) return;
+    final template = _findParentTemplateFor(spec.name);
+    final defaultTag = spec.type == 'fb' ? 'Full' : (spec.type == 'pair' ? 'Pair' : 'Full');
+    final validMats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
+
+    final initMat = (_isUniformMaterial && _sharedMaterial != null)
+        ? _sharedMaterial!
+        : (template != null && validMats.contains(template.material)
+            ? template.material
+            : (validMats.isNotEmpty ? validMats.first : _fallbackMaterial));
+
+    final validConsts = ArmorCalculatorService.getValidConstructionsForParts([spec], initMat);
+    final initConst = (_isUniformMaterial && _sharedConstruction != null)
+        ? _sharedConstruction!
+        : (template != null && validConsts.contains(template.construction)
+            ? template.construction
+            : _defaultConstFor(initMat, spec));
+
+    final minDr = ArmorCalculatorService.getMinDr(initMat);
+    final maxDr = ArmorCalculatorService.getMaxDr(initMat, initConst, spec);
+    final baseDr = template != null ? template.dr : minDr;
+    final initDr = maxDr >= minDr ? baseDr.clamp(minDr, maxDr) : minDr;
+
+    _selectedParts.add(
+      ConfiguredPart(
+        partName: spec.name,
+        mult: 1.0,
+        tag: defaultTag,
+        dr: initDr,
+        material: initMat,
+        construction: initConst,
+        hardened: _isUniformMaterial ? _sharedHardened : (template?.hardened ?? 0),
+        isOverridden: false,
+      ),
+    );
+  }
+
+  void _toggleWithChildren(String parentName, List<String> childNames) {
+    final allTargets = [parentName, ...childNames];
+    setState(() {
+      final allSelected = allTargets.every((n) => _selectedParts.any((p) => p.partName == n));
+      if (allSelected) {
+        _selectedParts.removeWhere((p) => allTargets.contains(p.partName));
+      } else {
+        for (final name in allTargets) {
+          final spec = bodyPartsMap[name];
+          if (spec != null) _addPartIfAbsent(spec);
+        }
+        _expandedZoneGroups.add(parentName);
+      }
+      _syncAndRevalidate();
+    });
+  }
+
+  void _toggleGroup(String groupName) {
+    final leaves = _groupLeafZones[groupName];
+    if (leaves == null) return;
+    setState(() {
+      final allSelected = leaves.every((n) => _selectedParts.any((p) => p.partName == n));
+      if (allSelected) {
+        _selectedParts.removeWhere((p) => leaves.contains(p.partName));
+      } else {
+        for (final name in leaves) {
+          final spec = bodyPartsMap[name];
+          if (spec != null) _addPartIfAbsent(spec);
+        }
+        if (groupName == 'Full Suit (no H/F)') {
+          _expandedZoneGroups.addAll(const ['Torso', 'Abdomen', 'Arms', 'Legs']);
+        } else if (groupName == 'Torso') {
+          _expandedZoneGroups.addAll(const ['Torso', 'Abdomen']);
+        } else {
+          _expandedZoneGroups.add(groupName);
+        }
+      }
+      _syncAndRevalidate();
+    });
+  }
+
+  Widget _buildZoneChip(BodyPartSpec spec, {bool compact = false}) {
+    final isSelected = _selectedParts.any((p) => p.partName == spec.name);
+    return FilterChip(
+      label: Text(spec.name + ' (' + _fmtArea(spec.area) + ')', style: _chipLabelStyle),
+      selected: isSelected,
+      showCheckmark: false,
+      visualDensity: compact ? VisualDensity.compact : null,
+      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      onSelected: (_) => _togglePart(spec),
+    );
+  }
+
+  Widget _buildInlineGroup({
+    required String label,
+    String? reserveLabel,
+    required bool isSelected,
+    required bool isPartial,
+    required bool isExpanded,
+    required VoidCallback onToggleSelect,
+    required VoidCallback onToggleExpand,
+    required List<Widget> children,
+    bool compact = false,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: isExpanded ? 6 : 0, vertical: isExpanded ? 4 : 0),
+      decoration: BoxDecoration(
+        color: isExpanded ? colors.surfaceContainerHighest.withValues(alpha: 0.45) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: (isExpanded || isSelected || isPartial)
+              ? colors.primary.withValues(alpha: 0.45)
+              : colors.outlineVariant,
+        ),
+      ),
+      child: Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FilterChip(
+                label: _buildFixedWidthLabel(label, reserveLabel),
+                selected: isSelected,
+                showCheckmark: false,
+                visualDensity: compact ? VisualDensity.compact : null,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                side: BorderSide.none,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                onSelected: (_) => onToggleSelect(),
+              ),
+              InkWell(
+                borderRadius: BorderRadius.circular(6),
+                onTap: onToggleExpand,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+                  child: Icon(
+                    isExpanded ? Icons.chevron_left : Icons.chevron_right,
+                    size: 18,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (isExpanded) ...[
+            Container(width: 1, height: 22, color: colors.outlineVariant),
+            ...children,
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverlayGroupChip(String parentName, {bool compact = false}) {
+    final spec = bodyPartsMap[parentName]!;
+    final children = _optionalOverlays[parentName] ?? const [];
+    final isParentSelected = _selectedParts.any((p) => p.partName == parentName);
+    final anyChildSelected = children.any((n) => _selectedParts.any((p) => p.partName == n));
+    final isExpanded = _expandedZoneGroups.contains(parentName);
+
+    return _buildInlineGroup(
+      label: spec.name + ' (' + _fmtArea(spec.area) + ')',
+      isSelected: isParentSelected,
+      isPartial: anyChildSelected && !isParentSelected,
+      isExpanded: isExpanded,
+      compact: compact,
+      onToggleSelect: () => _toggleWithChildren(parentName, children),
+      onToggleExpand: () {
+        setState(() {
+          if (isExpanded) {
+            _expandedZoneGroups.remove(parentName);
+          } else {
+            _expandedZoneGroups.add(parentName);
+          }
+        });
+      },
+      children: children.map((name) => _buildZoneChip(bodyPartsMap[name]!, compact: true)).toList(),
+    );
+  }
+
+  Widget _buildLeafGroupChip(String groupName, {bool compact = false}) {
+    final leaves = _groupLeafZones[groupName]!;
+    final selectedCount = leaves.where((n) => _selectedParts.any((p) => p.partName == n)).length;
+    final isSelected = groupName == 'Abdomen'
+        ? _selectedParts.any((p) => p.partName == 'Abdomen')
+        : selectedCount == leaves.length;
+    final isPartial = selectedCount > 0 && !isSelected;
+    final isExpanded = _expandedZoneGroups.contains(groupName);
+
+    final List<String> childNames;
+    if (groupName == 'Torso') {
+      childNames = const ['Chest', 'Abdomen'];
+    } else if (groupName == 'Abdomen') {
+      childNames = const ['Groin'];
+    } else {
+      childNames = leaves;
+    }
+
+    return _buildInlineGroup(
+      label: _dynamicAreaLabel(groupName, leaves),
+      reserveLabel: _maxAreaLabel(groupName, leaves),
+      isSelected: isSelected,
+      isPartial: isPartial,
+      isExpanded: isExpanded,
+      compact: compact,
+      onToggleSelect: () => _toggleGroup(groupName),
+      onToggleExpand: () {
+        setState(() {
+          if (isExpanded) {
+            _expandedZoneGroups.remove(groupName);
+          } else {
+            _expandedZoneGroups.add(groupName);
+          }
+        });
+      },
+      children: childNames.map((name) {
+        if (_optionalOverlays.containsKey(name)) {
+          return _buildOverlayGroupChip(name, compact: true);
+        }
+        if (name == 'Abdomen' && groupName == 'Torso') {
+          return _buildLeafGroupChip('Abdomen', compact: true);
+        }
+        return _buildZoneChip(bodyPartsMap[name]!, compact: true);
+      }).toList(),
+    );
+  }
+
+  List<_DrHierarchyNode> _resolveTopLevelDrNodes(List<_DrHierarchyNode> nodes) {
+    final result = <_DrHierarchyNode>[];
+    for (final node in nodes) {
+      final hasAll = node.requiredLeaves.every((leaf) => _selectedParts.any((p) => p.partName == leaf));
+      if (hasAll) {
+        result.add(node);
+      } else if (!node.isLeaf) {
+        result.addAll(_resolveTopLevelDrNodes(node.children));
+      }
+    }
+    return result;
+  }
+
+  void _applyGroupUpdate(_DrHierarchyNode groupNode, ConfiguredPart updated) {
+    final targets = groupNode.allLeaves.toSet();
+    final isRoot = _drForest.any((r) => r.name == groupNode.name);
+
+    setState(() {
+      for (int i = 0; i < _selectedParts.length; i++) {
+        final p = _selectedParts[i];
+        if (!targets.contains(p.partName) || p.isOverridden) continue;
+
+        final spec = bodyPartsMap[p.partName]!;
+        final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
+        final nextMat = mats.contains(updated.material) ? updated.material : p.material;
+        final consts = ArmorCalculatorService.getValidConstructionsForParts([spec], nextMat);
+        final nextConst = consts.contains(updated.construction) ? updated.construction : p.construction;
+
+        final minDr = ArmorCalculatorService.getMinDr(nextMat);
+        final maxDr = ArmorCalculatorService.getMaxDr(nextMat, nextConst, spec);
+        final nextDr = maxDr >= minDr ? updated.dr.clamp(minDr, maxDr) : minDr;
+
+        String nextTag = p.tag;
+        double nextMult = p.mult;
+        if (spec.type == 'fb' && {'Front', 'Back', 'Full'}.contains(updated.tag)) {
+          nextTag = updated.tag;
+          nextMult = nextTag == 'Full' ? 1.0 : 0.5;
+        } else if (spec.type == 'pair') {
+          if (updated.tag == 'Single') {
+            nextTag = 'Single';
+            nextMult = 0.5;
+          } else if (updated.tag == 'Pair' || updated.tag == 'Full') {
+            nextTag = 'Pair';
+            nextMult = 1.0;
+          }
+        }
+
+        _selectedParts[i] = p.copyWith(
+          dr: nextDr,
+          material: nextMat,
+          construction: nextConst,
+          hardened: nextMat.canHardened ? updated.hardened : 0,
+          tag: nextTag,
+          mult: nextMult,
+          isOverridden: !isRoot,
+        );
+      }
+    });
+  }
+
+  void _resetBranchOverrides(_DrHierarchyNode node) {
+    final targets = node.allLeaves.toSet();
+    ConfiguredPart? ref;
+    for (final p in _selectedParts) {
+      if (!targets.contains(p.partName) && !p.isOverridden) {
+        ref = p;
+        break;
+      }
+    }
+    ref ??= _selectedParts.firstWhere(
+      (p) => targets.contains(p.partName) && !p.isOverridden,
+      orElse: () => _selectedParts.firstWhere((p) => targets.contains(p.partName)),
+    );
+
+    setState(() {
+      for (int i = 0; i < _selectedParts.length; i++) {
+        final p = _selectedParts[i];
+        if (!targets.contains(p.partName)) continue;
+
+        final spec = bodyPartsMap[p.partName]!;
+        final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
+        final nextMat = mats.contains(ref!.material) ? ref.material : p.material;
+        final consts = ArmorCalculatorService.getValidConstructionsForParts([spec], nextMat);
+        final nextConst = consts.contains(ref.construction) ? ref.construction : p.construction;
+
+        final minDr = ArmorCalculatorService.getMinDr(nextMat);
+        final maxDr = ArmorCalculatorService.getMaxDr(nextMat, nextConst, spec);
+        final nextDr = maxDr >= minDr ? ref.dr.clamp(minDr, maxDr) : minDr;
+
+        final defTag = spec.type == 'fb' ? 'Full' : (spec.type == 'pair' ? 'Pair' : 'Full');
+        String nextTag = defTag;
+        double nextMult = 1.0;
+        if (spec.type == 'fb' && {'Front', 'Back', 'Full'}.contains(ref.tag)) {
+          nextTag = ref.tag;
+          nextMult = nextTag == 'Full' ? 1.0 : 0.5;
+        } else if (spec.type == 'pair' && {'Single', 'Pair'}.contains(ref.tag)) {
+          nextTag = ref.tag;
+          nextMult = nextTag == 'Pair' ? 1.0 : 0.5;
+        }
+
+        _selectedParts[i] = p.copyWith(
+          dr: nextDr,
+          material: nextMat,
+          construction: nextConst,
+          hardened: nextMat.canHardened ? ref.hardened : 0,
+          tag: nextTag,
+          mult: nextMult,
+          isOverridden: false,
+        );
+      }
+    });
+  }
+
+  List<ConfiguredPart> _buildNormalizedPartsForSave() {
+    final consumed = <String>{};
+    final result = <ConfiguredPart>[];
+
+    ConfiguredPart? tryCollapse(String groupName, List<String> leaves, {Set<String> forbid = const {}}) {
+      if (leaves.any(consumed.contains)) return null;
+      if (forbid.any((ov) => _selectedParts.any((p) => p.partName == ov))) return null;
+
+      final items = <ConfiguredPart>[];
+      for (final leaf in leaves) {
+        final p = _findPart(leaf);
+        if (p == null) return null;
+        items.add(p);
+      }
+      if (items.any((p) => p.isOverridden)) return null;
+
+      final first = items.first;
+      final spec = bodyPartsMap[groupName]!;
+      final validMats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
+      if (!validMats.contains(first.material)) return null;
+      final validConsts = ArmorCalculatorService.getValidConstructionsForParts([spec], first.material);
+      if (!validConsts.contains(first.construction)) return null;
+
+      final minDr = ArmorCalculatorService.getMinDr(first.material);
+      final maxDr = ArmorCalculatorService.getMaxDr(first.material, first.construction, spec);
+      if (first.dr < minDr || first.dr > maxDr) return null;
+
+      String tag;
+      double mult;
+      if (spec.type == 'fb') {
+        final tags = items.where((p) => bodyPartsMap[p.partName]!.type == 'fb').map((p) => p.tag).toSet();
+        if (tags.length != 1) return null;
+        tag = tags.first;
+        mult = tag == 'Full' ? 1.0 : 0.5;
+      } else if (spec.type == 'pair') {
+        final tags = items.map((p) => p.tag).toSet();
+        if (tags.length != 1) return null;
+        tag = tags.first;
+        mult = tag == 'Pair' ? 1.0 : 0.5;
+      } else {
+        if (!items.every((p) => p.tag == 'Full' || p.tag == 'Pair')) return null;
+        tag = 'Full';
+        mult = 1.0;
+      }
+
+      final same = items.every(
+        (p) => p.material == first.material && p.construction == first.construction && p.dr == first.dr && p.hardened == first.hardened,
+      );
+      if (!same) return null;
+
+      consumed.addAll(leaves);
+      return ConfiguredPart(
+        partName: groupName,
+        mult: mult,
+        tag: tag,
+        dr: first.dr,
+        material: first.material,
+        construction: first.construction,
+        hardened: first.hardened,
+      );
+    }
+
+    final fullSuit = tryCollapse('Full Suit (no H/F)', _groupLeafZones['Full Suit (no H/F)']!, forbid: const {'Vitals (Trauma Plate)'});
+    if (fullSuit != null) result.add(fullSuit);
+
+    final torso = tryCollapse('Torso', _groupLeafZones['Torso']!, forbid: const {'Vitals (Trauma Plate)'});
+    if (torso != null) result.add(torso);
+
+    final arms = tryCollapse('Arms', _groupLeafZones['Arms']!);
+    if (arms != null) result.add(arms);
+
+    final legs = tryCollapse('Legs', _groupLeafZones['Legs']!);
+    if (legs != null) result.add(legs);
+
+    for (final p in _selectedParts) {
+      if (!consumed.contains(p.partName)) result.add(p);
+    }
+    return result;
   }
 
   void _syncAndRevalidate() {
@@ -767,28 +1443,22 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     }
 
     final hasTorso = _selectedParts.any(
-      (p) => {'Chest', 'Abdomen', 'Vitals (Trauma Plate)'}.contains(p.partName),
+      (p) => {'Torso', 'Chest', 'Abdomen', 'Vitals (Trauma Plate)'}.contains(p.partName),
     );
-    if (!hasTorso) {
-      _tacticalWebbing = false;
-    }
+    if (!hasTorso) _tacticalWebbing = false;
 
     final canInsertInPrev = widget.layerNumber > 1 &&
         _selectedParts.any(
           (p) =>
               p.material.kind == 'rigid' &&
-              {'Chest', 'Abdomen', 'Groin', 'Vitals (Trauma Plate)'}.contains(p.partName),
+              {'Torso', 'Chest', 'Abdomen', 'Groin', 'Vitals (Trauma Plate)'}.contains(p.partName),
         );
-    if (!canInsertInPrev) {
-      _insertedInPrev = false;
-    }
+    if (!canInsertInPrev) _insertedInPrev = false;
   }
 
   bool get _canSave {
     if (_selectedParts.isEmpty) return false;
-    if (_isUniformMaterial && (_sharedMaterial == null || _sharedConstruction == null)) {
-      return false;
-    }
+    if (_isUniformMaterial && (_sharedMaterial == null || _sharedConstruction == null)) return false;
     for (final p in _selectedParts) {
       final spec = bodyPartsMap[p.partName]!;
       final minDr = ArmorCalculatorService.getMinDr(p.material);
@@ -805,7 +1475,113 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         isUniformMaterial: _isUniformMaterial,
         tacticalWebbing: _tacticalWebbing,
         insertedInPrev: _insertedInPrev,
-        parts: List.unmodifiable(_selectedParts),
+        parts: List.unmodifiable(_buildNormalizedPartsForSave()),
+      ),
+    );
+  }
+
+  Widget _buildDrHierarchyWidget(_DrHierarchyNode node, {int depth = 0}) {
+    final leaves = node.allLeaves.map(_findPart).whereType<ConfiguredPart>().toList();
+    if (leaves.isEmpty) return const SizedBox.shrink();
+
+    if (node.isLeaf) {
+      final p = leaves.first;
+      final idx = _selectedParts.indexWhere((e) => e.partName == p.partName);
+      return Padding(
+        padding: EdgeInsets.only(left: depth * 14.0),
+        child: _ZoneConfigCard(
+          key: ValueKey('leaf_' + p.partName + '_' + depth.toString()),
+          part: p,
+          campaignTl: widget.campaignTl,
+          isUniformMaterial: _isUniformMaterial,
+          isChildNode: depth > 0,
+          isOverridden: p.isOverridden,
+          onResetOverride: (depth > 0 && p.isOverridden) ? () => _resetBranchOverrides(node) : null,
+          onChanged: (updated) {
+            setState(() {
+              _selectedParts[idx] = updated.copyWith(isOverridden: depth > 0);
+            });
+          },
+        ),
+      );
+    }
+
+    final activeChildren = node.children
+        .where((c) => c.allLeaves.any((l) => _selectedParts.any((p) => p.partName == l)))
+        .toList();
+    if (activeChildren.length == 1 && depth == 0) {
+      return _buildDrHierarchyWidget(activeChildren.first, depth: 0);
+    }
+
+    final isExpanded = _expandedDrNodes.contains(node.name);
+    final hasOverride = leaves.any((p) => p.isOverridden);
+    final source = leaves.firstWhere((p) => !p.isOverridden, orElse: () => leaves.first);
+
+    final spec = bodyPartsMap[node.name]!;
+    final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
+    final mat = mats.contains(source.material) ? source.material : (mats.isNotEmpty ? mats.first : source.material);
+    final consts = ArmorCalculatorService.getValidConstructionsForParts([spec], mat);
+    final cType = consts.contains(source.construction) ? source.construction : (consts.isNotEmpty ? consts.first : source.construction);
+
+    final minDr = ArmorCalculatorService.getMinDr(mat);
+    final maxDr = ArmorCalculatorService.getMaxDr(mat, cType, spec);
+    final dr = maxDr >= minDr ? source.dr.clamp(minDr, maxDr) : minDr;
+
+    final String tag;
+    final double mult;
+    if (spec.type == 'fb') {
+      tag = {'Front', 'Back', 'Full'}.contains(source.tag) ? source.tag : 'Full';
+      mult = tag == 'Full' ? 1.0 : 0.5;
+    } else if (spec.type == 'pair') {
+      tag = {'Single', 'Pair'}.contains(source.tag) ? source.tag : 'Pair';
+      mult = tag == 'Pair' ? 1.0 : 0.5;
+    } else {
+      tag = 'Full';
+      mult = 1.0;
+    }
+
+    final synthetic = ConfiguredPart(
+      partName: node.name,
+      mult: mult,
+      tag: tag,
+      dr: dr,
+      material: mat,
+      construction: cType,
+      hardened: mat.canHardened ? source.hardened : 0,
+      isOverridden: hasOverride,
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(left: depth * 14.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _ZoneConfigCard(
+            key: ValueKey('group_' + node.name + '_' + depth.toString()),
+            part: synthetic,
+            campaignTl: widget.campaignTl,
+            isUniformMaterial: _isUniformMaterial,
+            isGroupHeader: true,
+            isChildNode: depth > 0,
+            isExpanded: isExpanded,
+            isOverridden: hasOverride,
+            overriddenCount: leaves.where((p) => p.isOverridden).length,
+            totalChildrenCount: leaves.length,
+            onToggleExpand: () {
+              setState(() {
+                if (isExpanded) {
+                  _expandedDrNodes.remove(node.name);
+                } else {
+                  _expandedDrNodes.add(node.name);
+                }
+              });
+            },
+            onResetOverride: hasOverride ? () => _resetBranchOverrides(node) : null,
+            onChanged: (updated) => _applyGroupUpdate(node, updated),
+          ),
+          if (isExpanded)
+            ...activeChildren.map((child) => _buildDrHierarchyWidget(child, depth: depth + 1)),
+        ],
       ),
     );
   }
@@ -815,14 +1591,20 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     final sharedMats = _sharedValidMaterials;
     final sharedConsts = _sharedValidConstructions;
     final isEditing = widget.initialLayer != null;
+    final fullSuitLeaves = _groupLeafZones['Full Suit (no H/F)']!;
+    final topLevelDrNodes = _resolveTopLevelDrNodes(_drForest);
+    final titlePrefix = isEditing ? 'Редактирование слоя' : 'Новый слой';
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('${isEditing ? "Редактирование слоя" : "Новый слой"} #${widget.layerNumber} (ТУ ${widget.campaignTl})'),
+        title: Text(titlePrefix + ' #' + widget.layerNumber.toString() + ' (ТУ ' + widget.campaignTl.toString() + ')'),
         actions: [
-          TextButton(
-            onPressed: _canSave ? _save : null,
-            child: const Text('СОХРАНИТЬ', style: TextStyle(fontWeight: FontWeight.bold)),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: TextButton(
+              onPressed: _canSave ? _save : null,
+              child: const Text('СОХРАНИТЬ', style: TextStyle(fontWeight: FontWeight.bold)),
+            ),
           ),
         ],
       ),
@@ -833,15 +1615,28 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
           const SizedBox(height: 8),
           Wrap(
             spacing: 8,
-            runSpacing: 6,
-            children: bodyPartsMap.values.map((spec) {
-              final isSelected = _selectedParts.any((p) => p.partName == spec.name);
-              return FilterChip(
-                label: Text('${spec.name} (${spec.area})'),
-                selected: isSelected,
-                onSelected: (_) => _togglePart(spec),
-              );
-            }).toList(),
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _buildZoneChip(bodyPartsMap['Skull']!),
+              _buildOverlayGroupChip('Face'),
+              _buildZoneChip(bodyPartsMap['Neck']!),
+              _buildLeafGroupChip('Torso'),
+              _buildLeafGroupChip('Arms'),
+              _buildZoneChip(bodyPartsMap['Hands']!),
+              _buildLeafGroupChip('Legs'),
+              _buildZoneChip(bodyPartsMap['Feet']!),
+              FilterChip(
+                label: _buildFixedWidthLabel(
+                  _dynamicAreaLabel('Full Suit (no H/F)', fullSuitLeaves),
+                  _maxAreaLabel('Full Suit (no H/F)', fullSuitLeaves),
+                ),
+                avatar: const Icon(Icons.accessibility_new, size: 16),
+                showCheckmark: false,
+                selected: fullSuitLeaves.every((n) => _selectedParts.any((p) => p.partName == n)),
+                onSelected: (_) => _toggleGroup('Full Suit (no H/F)'),
+              ),
+            ],
           ),
           if (_selectedParts.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -861,7 +1656,6 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               },
             ),
           ],
-
           if (_selectedParts.isNotEmpty && _isUniformMaterial) ...[
             const SizedBox(height: 16),
             const Text('3. Общий материал и конструкция', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
@@ -873,7 +1667,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               )
             else ...[
               DropdownButtonFormField<ArmorMaterial>(
-                key: ValueKey('shared_${_sharedMaterial?.name ?? "none"}_${widget.campaignTl}'),
+                key: ValueKey('shared_' + (_sharedMaterial?.name ?? 'none') + '_' + widget.campaignTl.toString()),
                 isExpanded: true,
                 initialValue: _sharedMaterial,
                 icon: const Icon(Icons.keyboard_arrow_down),
@@ -882,9 +1676,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
                   prefixIcon: const Icon(Icons.shield_outlined),
                   filled: true,
                   fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide(
@@ -899,7 +1691,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
                   return DropdownMenuItem(
                     value: m,
                     child: Text(
-                      '${m.name} [ТУ${m.tl}] — ${m.drPerInch} DR/in, WM ${m.wm}, CM \$$effCm',
+                      m.name + ' [ТУ' + m.tl.toString() + '] — ' + m.drPerInch.toString() + ' DR/in, WM ' + m.wm.toString() + ', CM \$' + effCm.toString(),
                       overflow: TextOverflow.ellipsis,
                     ),
                   );
@@ -917,9 +1709,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
                   child: Text(_sharedMaterial!.notes, style: Theme.of(context).textTheme.bodySmall),
                 ),
                 SegmentedButton<ConstructionType>(
-                  segments: sharedConsts
-                      .map((c) => ButtonSegment(value: c, label: Text(c.name)))
-                      .toList(),
+                  segments: sharedConsts.map((c) => ButtonSegment(value: c, label: Text(c.name))).toList(),
                   selected: _sharedConstruction != null ? {_sharedConstruction!} : {},
                   onSelectionChanged: (set) {
                     setState(() {
@@ -952,7 +1742,6 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               ],
             ],
           ],
-
           if (_selectedParts.isNotEmpty) ...[
             const SizedBox(height: 20),
             Text(
@@ -960,22 +1749,10 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            ..._selectedParts.asMap().entries.map((entry) {
-              final idx = entry.key;
-              final p = entry.value;
-              return _ZoneConfigCard(
-                key: ValueKey(p.partName),
-                part: p,
-                campaignTl: widget.campaignTl,
-                isUniformMaterial: _isUniformMaterial,
-                onChanged: (updated) {
-                  setState(() => _selectedParts[idx] = updated);
-                },
-              );
-            }),
+            ...topLevelDrNodes.map((node) => _buildDrHierarchyWidget(node)),
             const SizedBox(height: 12),
             const Text('Модификаторы слоя', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-            if (_selectedParts.any((p) => {'Chest', 'Abdomen', 'Vitals (Trauma Plate)'}.contains(p.partName)))
+            if (_selectedParts.any((p) => {'Torso', 'Chest', 'Abdomen', 'Vitals (Trauma Plate)'}.contains(p.partName)))
               SwitchListTile(
                 title: const Text('Тактические подсумки / MOLLE'),
                 subtitle: const Text('+2 к штрафу Holdout на торс'),
@@ -985,7 +1762,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
             if (widget.layerNumber > 1 &&
                 _selectedParts.any((p) =>
                     p.material.kind == 'rigid' &&
-                    {'Chest', 'Abdomen', 'Groin', 'Vitals (Trauma Plate)'}.contains(p.partName)))
+                    {'Torso', 'Chest', 'Abdomen', 'Groin', 'Vitals (Trauma Plate)'}.contains(p.partName)))
               SwitchListTile(
                 title: const Text('Вставлена в карман плитника'),
                 subtitle: const Text('Считается единым слоем с предыдущим для штрафа DX'),
@@ -1006,6 +1783,14 @@ class _ZoneConfigCard extends StatefulWidget {
   final int campaignTl;
   final bool isUniformMaterial;
   final ValueChanged<ConfiguredPart> onChanged;
+  final bool isGroupHeader;
+  final bool isChildNode;
+  final bool isExpanded;
+  final bool isOverridden;
+  final int overriddenCount;
+  final int totalChildrenCount;
+  final VoidCallback? onToggleExpand;
+  final VoidCallback? onResetOverride;
 
   const _ZoneConfigCard({
     super.key,
@@ -1013,6 +1798,14 @@ class _ZoneConfigCard extends StatefulWidget {
     required this.campaignTl,
     required this.isUniformMaterial,
     required this.onChanged,
+    this.isGroupHeader = false,
+    this.isChildNode = false,
+    this.isExpanded = false,
+    this.isOverridden = false,
+    this.overriddenCount = 0,
+    this.totalChildrenCount = 0,
+    this.onToggleExpand,
+    this.onResetOverride,
   });
 
   @override
@@ -1029,6 +1822,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
   late final FocusNode _mmFocus;
   late final FocusNode _weightFocus;
   late final FocusNode _priceFocus;
+  bool _showSubZones = false;
 
   @override
   void initState() {
@@ -1067,7 +1861,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
       hardened: p.hardened,
     );
 
-    if (!_drFocus.hasFocus) _drCtrl.text = '${p.dr}';
+    if (!_drFocus.hasFocus) _drCtrl.text = p.dr.toString();
     if (!_mmFocus.hasFocus) _mmCtrl.text = thickMm.toStringAsFixed(1);
     if (!_weightFocus.hasFocus) _weightCtrl.text = w.toStringAsFixed(2);
     if (!_priceFocus.hasFocus) _priceCtrl.text = price.toStringAsFixed(0);
@@ -1164,6 +1958,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final p = widget.part;
     final spec = bodyPartsMap[p.partName]!;
     final zoneValidMats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
@@ -1176,18 +1971,91 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
     final isOverComfort = thickMm > comfMm;
     final maxMm = (p.construction.maxInch * spec.maxInchMult) * 25.4;
 
-
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
+      margin: const EdgeInsets.only(bottom: 10),
+      color: widget.isGroupHeader
+          ? colors.surfaceContainerHighest.withValues(alpha: 0.7)
+          : (widget.isChildNode ? colors.surfaceContainerLow : null),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: widget.isOverridden
+              ? colors.tertiary.withValues(alpha: 0.7)
+              : (widget.isGroupHeader
+                  ? colors.primary.withValues(alpha: 0.4)
+                  : colors.outlineVariant),
+          width: widget.isOverridden ? 1.4 : 1.0,
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text(p.partName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                if (widget.isGroupHeader)
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: widget.onToggleExpand,
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 6, top: 2, bottom: 2),
+                      child: Icon(
+                        widget.isExpanded ? Icons.expand_more : Icons.chevron_right,
+                        size: 22,
+                        color: colors.primary,
+                      ),
+                    ),
+                  )
+                else if (widget.isChildNode)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Icon(Icons.subdirectory_arrow_right, size: 16, color: colors.onSurfaceVariant),
+                  ),
+                Expanded(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(p.partName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                      if (widget.isGroupHeader && widget.overriddenCount > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: colors.tertiaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'изменено подзон: ' + widget.overriddenCount.toString() + '/' + widget.totalChildrenCount.toString(),
+                            style: TextStyle(fontSize: 11, color: colors.onTertiaryContainer, fontWeight: FontWeight.w600),
+                          ),
+                        )
+                      else if (!widget.isGroupHeader && widget.isChildNode && widget.isOverridden)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: colors.tertiaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            'изменено вручную',
+                            style: TextStyle(fontSize: 11, color: colors.onTertiaryContainer, fontWeight: FontWeight.w600),
+                          ),
+                        )
+                      else if (!widget.isGroupHeader && widget.isChildNode && !widget.isOverridden)
+                        Text('(от предка)', style: TextStyle(fontSize: 11, color: colors.onSurfaceVariant)),
+                    ],
+                  ),
+                ),
+                if (widget.onResetOverride != null)
+                  IconButton(
+                    tooltip: 'Сбросить ручные правки и вернуть наследование от предка',
+                    icon: const Icon(Icons.link_off, size: 18),
+                    color: colors.tertiary,
+                    visualDensity: VisualDensity.compact,
+                    onPressed: widget.onResetOverride,
+                  ),
                 if (spec.type == 'fb')
                   DropdownButton<String>(
                     value: p.tag,
@@ -1217,11 +2085,10 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                   ),
               ],
             ),
-
             if (!widget.isUniformMaterial) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<ArmorMaterial>(
-                key: ValueKey('zone_${p.partName}_${p.material.name}_${widget.campaignTl}'),
+                key: ValueKey('zone_' + p.partName + '_' + p.material.name + '_' + widget.campaignTl.toString()),
                 isExpanded: true,
                 initialValue: zoneValidMats.contains(p.material) ? p.material : null,
                 icon: const Icon(Icons.keyboard_arrow_down),
@@ -1229,16 +2096,11 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                   labelText: 'Выбрать материал',
                   prefixIcon: const Icon(Icons.shield_outlined),
                   filled: true,
-                  fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
+                  fillColor: colors.surfaceContainerHighest,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(
-                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.45),
-                      width: 1.2,
-                    ),
+                    borderSide: BorderSide(color: colors.primary.withValues(alpha: 0.45), width: 1.2),
                   ),
                   contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                 ),
@@ -1247,7 +2109,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                   return DropdownMenuItem(
                     value: m,
                     child: Text(
-                      '${m.name} [ТУ${m.tl}] — ${m.drPerInch} DR/in, WM ${m.wm}, CM \$$effCm',
+                      m.name + ' [ТУ' + m.tl.toString() + '] — ' + m.drPerInch.toString() + ' DR/in, WM ' + m.wm.toString() + ', CM \$' + effCm.toString(),
                       overflow: TextOverflow.ellipsis,
                     ),
                   );
@@ -1259,12 +2121,14 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                   final newMin = ArmorCalculatorService.getMinDr(newMat);
                   final newMax = ArmorCalculatorService.getMaxDr(newMat, nextConst, spec);
                   final nextDr = newMax >= newMin ? p.dr.clamp(newMin, newMax) : newMin;
-                  widget.onChanged(p.copyWith(
-                    material: newMat,
-                    construction: nextConst,
-                    dr: nextDr,
-                    hardened: newMat.canHardened ? p.hardened : 0,
-                  ));
+                  widget.onChanged(
+                    p.copyWith(
+                      material: newMat,
+                      construction: nextConst,
+                      dr: nextDr,
+                      hardened: newMat.canHardened ? p.hardened : 0,
+                    ),
+                  );
                 },
               ),
               Padding(
@@ -1272,9 +2136,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                 child: Text(p.material.notes, style: Theme.of(context).textTheme.bodySmall),
               ),
               SegmentedButton<ConstructionType>(
-                segments: zoneValidConsts
-                    .map((c) => ButtonSegment(value: c, label: Text(c.name)))
-                    .toList(),
+                segments: zoneValidConsts.map((c) => ButtonSegment(value: c, label: Text(c.name))).toList(),
                 selected: {p.construction},
                 onSelectionChanged: (set) {
                   final nextConst = set.first;
@@ -1302,28 +2164,27 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                 ),
               ],
             ],
-
             const SizedBox(height: 8),
             if (maxDr < minDr)
               Text(
-                'Ошибка: макс. DR ($maxDr) меньше минимального ($minDr) для этой зоны!',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
+                'Ошибка: макс. DR (' + maxDr.toString() + ') меньше минимального (' + minDr.toString() + ') для этой зоны!',
+                style: TextStyle(color: colors.error),
               )
             else ...[
               Row(
                 children: [
-                  Text('мин $minDr', style: Theme.of(context).textTheme.bodySmall),
+                  Text('мин ' + minDr.toString(), style: Theme.of(context).textTheme.bodySmall),
                   Expanded(
                     child: Slider(
                       value: p.dr.toDouble(),
                       min: minDr.toDouble(),
                       max: maxDr.toDouble(),
                       divisions: maxDr > minDr ? maxDr - minDr : null,
-                      label: '${p.dr}',
+                      label: p.dr.toString(),
                       onChanged: (val) => _applyNewDr(val.round()),
                     ),
                   ),
-                  Text('макс $maxDr', style: Theme.of(context).textTheme.bodySmall),
+                  Text('макс ' + maxDr.toString(), style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
               const SizedBox(height: 4),
@@ -1334,28 +2195,22 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                       controller: _drCtrl,
                       focusNode: _drFocus,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'DR',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: 'DR', isDense: true, border: OutlineInputBorder()),
                       onSubmitted: (_) => _commitDr(),
                     ),
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    flex: 2, // немного расширим поле, чтобы поместилась длинная подпись
+                    flex: 2,
                     child: TextField(
                       controller: _mmCtrl,
                       focusNode: _mmFocus,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(
                         label: Text(
-                          'Толщ. (мм) | комф ${comfMm.toStringAsFixed(1)} | макс ${maxMm.toStringAsFixed(1)}',
+                          'Толщ. (мм) | комф ' + comfMm.toStringAsFixed(1) + ' | макс ' + maxMm.toStringAsFixed(1),
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: isOverComfort ? Theme.of(context).colorScheme.error : null,
-                          ),
+                          style: TextStyle(color: isOverComfort ? colors.error : null),
                         ),
                         isDense: true,
                         border: const OutlineInputBorder(),
@@ -1369,11 +2224,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                       controller: _weightCtrl,
                       focusNode: _weightFocus,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Вес (фнт)',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: 'Вес (фнт)', isDense: true, border: OutlineInputBorder()),
                       onSubmitted: (_) => _commitWeight(),
                     ),
                   ),
@@ -1383,19 +2234,139 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                       controller: _priceCtrl,
                       focusNode: _priceFocus,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                      decoration: const InputDecoration(
-                        labelText: 'Цена (\$)',
-                        isDense: true,
-                        border: OutlineInputBorder(),
-                      ),
+                      decoration: const InputDecoration(labelText: 'Цена (\$)', isDense: true, border: OutlineInputBorder()),
                       onSubmitted: (_) => _commitPrice(),
                     ),
                   ),
                 ],
               ),
             ],
+            if (widget.isGroupHeader && widget.onToggleExpand != null) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  icon: Icon(widget.isExpanded ? Icons.unfold_less : Icons.unfold_more, size: 16),
+                  label: Text(
+                    widget.isExpanded
+                        ? 'Свернуть подзоны'
+                        : 'Настроить подзоны отдельно (' + widget.totalChildrenCount.toString() + ')',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onPressed: widget.onToggleExpand,
+                ),
+              ),
+            ] else if (zoneChildrenMap.containsKey(p.partName)) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  ),
+                  icon: Icon(_showSubZones ? Icons.account_tree : Icons.account_tree_outlined, size: 16),
+                  label: Text(
+                    _showSubZones ? 'Скрыть вложенные зоны' : 'Показать вложенные зоны',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onPressed: () => setState(() => _showSubZones = !_showSubZones),
+                ),
+              ),
+              if (_showSubZones)
+                _NestedZonesTree(rootZoneName: p.partName, currentThickMm: thickMm),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _NestedZonesTree extends StatelessWidget {
+  final String rootZoneName;
+  final double currentThickMm;
+
+  const _NestedZonesTree({
+    required this.rootZoneName,
+    required this.currentThickMm,
+  });
+
+  List<Widget> _buildChildren(
+    BuildContext context,
+    String parentName,
+    int depth,
+  ) {
+    final children = zoneChildrenMap[parentName];
+    if (children == null || children.isEmpty) return const [];
+    final colors = Theme.of(context).colorScheme;
+    final items = <Widget>[];
+
+    for (final childName in children) {
+      final spec = bodyPartsMap[childName];
+      if (spec == null) continue;
+      final childComfMm = spec.comfortMaxInch * 25.4;
+      final isOver = currentThickMm > childComfMm;
+      final hasGrandChildren = zoneChildrenMap.containsKey(childName);
+
+      items.add(
+        Padding(
+          padding: EdgeInsets.only(left: depth * 18.0, top: 3, bottom: 3),
+          child: Row(
+            children: [
+              Icon(
+                hasGrandChildren ? Icons.subdirectory_arrow_right : Icons.circle,
+                size: hasGrandChildren ? 15 : 6,
+                color: isOver ? colors.error : colors.onSurfaceVariant,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  childName,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: hasGrandChildren ? FontWeight.w600 : FontWeight.normal,
+                    color: isOver ? colors.error : colors.onSurface,
+                  ),
+                ),
+              ),
+              Text(
+                'комф. ${childComfMm.toStringAsFixed(1)} мм'
+                '${isOver ? " (штраф DX!)" : ""}',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: isOver ? colors.error : colors.onSurfaceVariant,
+                  fontWeight: isOver ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+      items.addAll(_buildChildren(context, childName, depth + 1));
+    }
+
+    return items;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.outlineVariant),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: _buildChildren(context, rootZoneName, 0),
       ),
     );
   }

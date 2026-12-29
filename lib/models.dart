@@ -83,6 +83,7 @@ class ConfiguredPart {
   final ArmorMaterial material;
   final ConstructionType construction;
   final int hardened;
+  final bool isOverridden;
 
   const ConfiguredPart({
     required this.partName,
@@ -92,6 +93,7 @@ class ConfiguredPart {
     required this.material,
     required this.construction,
     this.hardened = 0,
+    this.isOverridden = false,
   });
 
   ConfiguredPart copyWith({
@@ -101,6 +103,7 @@ class ConfiguredPart {
     ArmorMaterial? material,
     ConstructionType? construction,
     int? hardened,
+    bool? isOverridden,
   }) {
     return ConfiguredPart(
       partName: partName,
@@ -110,6 +113,7 @@ class ConfiguredPart {
       material: material ?? this.material,
       construction: construction ?? this.construction,
       hardened: hardened ?? this.hardened,
+      isOverridden: isOverridden ?? this.isOverridden,
     );
   }
 
@@ -121,6 +125,7 @@ class ConfiguredPart {
         'materialName': material.name,
         'constructionName': construction.name,
         'hardened': hardened,
+        'isOverridden': isOverridden,
       };
 
   factory ConfiguredPart.fromJson(Map<String, dynamic> json) {
@@ -137,6 +142,7 @@ class ConfiguredPart {
       material: mat,
       construction: cType,
       hardened: (json['hardened'] as int?) ?? 0,
+      isOverridden: (json['isOverridden'] as bool?) ?? false,
     );
   }
 }

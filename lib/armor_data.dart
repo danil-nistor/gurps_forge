@@ -65,16 +65,25 @@ const List<ArmorMaterial> allMaterials = [
 const Map<String, BodyPartSpec> bodyPartsMap = {
   'Skull':                 BodyPartSpec(name: 'Skull',                 area: 1.4,   type: 'fb',   maxInchMult: 2.0,  comfortMaxInch: 1.00, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Face':                  BodyPartSpec(name: 'Face',                  area: 0.7,   type: 'full', maxInchMult: 1.5,  comfortMaxInch: 0.60, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
+  'Eyes':                  BodyPartSpec(name: 'Eyes',                  area: 0.07,  type: 'pair', maxInchMult: 0.5,  comfortMaxInch: 0.25, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Neck':                  BodyPartSpec(name: 'Neck',                  area: 0.35,  type: 'fb',   maxInchMult: 0.5,  comfortMaxInch: 0.25, allowedConst: {'Fabric', 'Optimized Fabric', 'Segmented Plate'}),
+  'Torso':                 BodyPartSpec(name: 'Torso',                 area: 7.0,   type: 'fb',   maxInchMult: 0.85, comfortMaxInch: 0.55, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Chest':                 BodyPartSpec(name: 'Chest',                 area: 5.25,  type: 'fb',   maxInchMult: 1.0,  comfortMaxInch: 0.75, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Vitals (Trauma Plate)': BodyPartSpec(name: 'Vitals (Trauma Plate)', area: 2.0,   type: 'fb',   maxInchMult: 1.0,  comfortMaxInch: 0.75, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
-  'Abdomen':               BodyPartSpec(name: 'Abdomen',               area: 1.75,  type: 'fb',   maxInchMult: 0.85, comfortMaxInch: 0.55, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
+  'Abdomen':               BodyPartSpec(name: 'Abdomen',               area: 1.4,   type: 'fb',   maxInchMult: 0.85, comfortMaxInch: 0.55, allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Groin':                 BodyPartSpec(name: 'Groin',                 area: 0.35,  type: 'fb',   maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
   'Arms':                  BodyPartSpec(name: 'Arms',                  area: 3.5,   type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Shoulders':             BodyPartSpec(name: 'Shoulders',             area: 0.7,   type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Upper Arms':            BodyPartSpec(name: 'Upper Arms',            area: 0.7,   type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Elbows':                BodyPartSpec(name: 'Elbows',                area: 0.35,  type: 'pair', maxInchMult: 0.5,  comfortMaxInch: 0.25, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Forearms':              BodyPartSpec(name: 'Forearms',              area: 1.75,  type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
   'Hands':                 BodyPartSpec(name: 'Hands',                 area: 0.7,   type: 'pair', maxInchMult: 0.25, comfortMaxInch: 0.12, allowedConst: {'Fabric', 'Optimized Fabric', 'Segmented Plate'}),
   'Legs':                  BodyPartSpec(name: 'Legs',                  area: 7.0,   type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Thighs':                BodyPartSpec(name: 'Thighs',                area: 3.15,  type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Knees':                 BodyPartSpec(name: 'Knees',                 area: 0.35,  type: 'pair', maxInchMult: 0.5,  comfortMaxInch: 0.25, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
+  'Shins':                 BodyPartSpec(name: 'Shins',                 area: 3.5,   type: 'pair', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Plate', 'Segmented Plate'}),
   'Feet':                  BodyPartSpec(name: 'Feet',                  area: 0.7,   type: 'pair', maxInchMult: 0.5,  comfortMaxInch: 0.25, allowedConst: {'Fabric', 'Optimized Fabric', 'Segmented Plate'}),
-  'Full Suit (no H/F)':    BodyPartSpec(name: 'Full Suit (no H/F)',    area: 19.95, type: 'full', maxInchMult: 0.6,  comfortMaxInch: 0.35, allowedConst: {'Fabric', 'Optimized Fabric', 'Segmented Plate'}),
+  'Full Suit (no H/F)':    BodyPartSpec(name: 'Full Suit (no H/F)',    area: 19.95, type: 'full', maxInchMult: 0.6,  comfortMaxInch: 0.25, allowedConst: {'Fabric', 'Optimized Fabric', 'Segmented Plate'}),
 };
 
 const List<(String, String)> fullSuitSubzones = [
@@ -84,3 +93,14 @@ const List<(String, String)> fullSuitSubzones = [
   ('Groin', 'Front'), ('Groin', 'Back'),
   ('Arms', 'Pair'), ('Legs', 'Pair'),
 ];
+
+/// Иерархия вложенности зон (для отображения дерева покрытия и подсказок по комфортной толщине).
+const Map<String, List<String>> zoneChildrenMap = {
+  'Full Suit (no H/F)': ['Neck', 'Torso', 'Arms', 'Legs'],
+  'Face': ['Eyes'],
+  'Torso': ['Chest', 'Abdomen'],
+  'Chest': ['Vitals (Trauma Plate)'],
+  'Abdomen': ['Groin'],
+  'Arms': ['Shoulders', 'Upper Arms', 'Elbows', 'Forearms'],
+  'Legs': ['Thighs', 'Knees', 'Shins'],
+};
