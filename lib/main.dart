@@ -1,16 +1,33 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart';
 import 'armor_data.dart';
 import 'calculator_service.dart';
 import 'kit_state.dart';
 import 'models.dart';
 
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final kitState = KitState();
+  await kitState.loadPresets();
+
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+    final window = WindowManager.instance.getCurrent();
+    if (window != null) {
+      window.title = 'GURPS Forge';
+      window.minimumSize = const Size(680, 500).toNative();
+      window.titleBarStyle = TitleBarStyle.hidden;
+      window.show();
+    }
+  }
+
   runApp(
-    ChangeNotifierProvider(
-      create: (_) => KitState()..loadPresets(),
+    ChangeNotifierProvider.value(
+      value: kitState,
       child: const GurpsArmorApp(),
     ),
   );
@@ -21,14 +38,59 @@ class GurpsArmorApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final darkOverride = context.select<KitState, bool?>((s) => s.isDarkModeOverride);
+    final themeMode = darkOverride == null
+        ? ThemeMode.system
+        : (darkOverride ? ThemeMode.dark : ThemeMode.light);
+
     return MaterialApp(
       title: 'GURPS Forge',
       debugShowCheckedModeBanner: false,
+      themeMode: themeMode,
       theme: ThemeData(
+        colorSchemeSeed: Colors.indigo,
+        useMaterial3: true,
+        brightness: Brightness.light,
+      ),
+      darkTheme: ThemeData(
         colorSchemeSeed: Colors.indigo,
         useMaterial3: true,
         brightness: Brightness.dark,
       ),
+      builder: (context, child) {
+        final useCustomTitleBar =
+            !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+        if (!useCustomTitleBar) {
+          return child ?? const SizedBox.shrink();
+        }
+        return DragToResizeArea(
+          child: Column(
+            children: [
+              SizedBox(
+                height: 36,
+                child: 
+                  WindowCaption(
+                    brightness: Theme.of(context).brightness,
+                    backgroundColor: Theme.of(context).colorScheme.surface,
+                    title: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.shield_outlined,
+                          size: 16,
+                          color: Theme.of(context).colorScheme.primary,
+                        ),
+                        const SizedBox(width: 8),
+                        const Text('GURPS Forge'),
+                      ],
+                    ),
+                  ),
+              ),
+              Expanded(child: child ?? const SizedBox.shrink()),
+            ],
+          ),
+        );
+      },
       home: const ArmorDashboardScreen(),
     );
   }
@@ -203,6 +265,18 @@ class ArmorDashboardScreen extends StatelessWidget {
         appBar: AppBar(
           title: const Text('GURPS Forge'),
           actions: [
+            Builder(
+              builder: (ctx) {
+                final isDarkNow = Theme.of(ctx).brightness == Brightness.dark;
+                return IconButton(
+                  tooltip: isDarkNow ? 'Светлая тема' : 'Тёмная тема',
+                  icon: Icon(
+                    isDarkNow ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+                  ),
+                  onPressed: () => state.setDarkMode(!isDarkNow),
+                );
+              },
+            ),
             IconButton(
               tooltip: 'Экспорт в GCS (XML)',
               icon: const Icon(Icons.code),
@@ -802,6 +876,24 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
                 key: ValueKey('shared_${_sharedMaterial?.name ?? "none"}_${widget.campaignTl}'),
                 isExpanded: true,
                 initialValue: _sharedMaterial,
+                icon: const Icon(Icons.keyboard_arrow_down),
+                decoration: InputDecoration(
+                  labelText: 'Выбрать материал',
+                  prefixIcon: const Icon(Icons.shield_outlined),
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.45),
+                      width: 1.2,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                ),
                 items: sharedMats.map((m) {
                   final effCm = m.effectiveCm(widget.campaignTl);
                   return DropdownMenuItem(
@@ -1132,6 +1224,24 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                 key: ValueKey('zone_${p.partName}_${p.material.name}_${widget.campaignTl}'),
                 isExpanded: true,
                 initialValue: zoneValidMats.contains(p.material) ? p.material : null,
+                icon: const Icon(Icons.keyboard_arrow_down),
+                decoration: InputDecoration(
+                  labelText: 'Выбрать материал',
+                  prefixIcon: const Icon(Icons.shield_outlined),
+                  filled: true,
+                  fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.45),
+                      width: 1.2,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                ),
                 items: zoneValidMats.map((m) {
                   final effCm = m.effectiveCm(widget.campaignTl);
                   return DropdownMenuItem(
@@ -1407,9 +1517,9 @@ class _GcsExportDialogState extends State<_GcsExportDialog> {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: Colors.black54,
+                color: Theme.of(context).colorScheme.surfaceContainerHighest,
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.white24),
+                border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
               ),
               child: SingleChildScrollView(
                 child: SelectableText(

@@ -8,9 +8,11 @@ import 'models.dart';
 class KitState extends ChangeNotifier {
   static const _storageKey = 'gurps_armor_presets_v1';
   static const _roundStatsKey = 'gurps_round_stats_v1';
+  static const _darkModeKey = 'gurps_dark_mode_v1';
 
   int _campaignTl = 8;
   bool _roundStats = false;
+  bool? _isDarkModeOverride;
   final List<ArmorLayer> _layers = [];
   List<ArmorPreset> _presets = [];
   ArmorCalculationResult _cachedResult = ArmorCalculatorService.calculateKit(const [], 8);
@@ -18,6 +20,7 @@ class KitState extends ChangeNotifier {
 
   int get campaignTl => _campaignTl;
   bool get roundStats => _roundStats;
+  bool? get isDarkModeOverride => _isDarkModeOverride;
   UnmodifiableListView<ArmorLayer> get layers => UnmodifiableListView(_layers);
   UnmodifiableListView<ArmorPreset> get presets => UnmodifiableListView(_presets);
   ArmorCalculationResult get result => _cachedResult;
@@ -41,6 +44,7 @@ class KitState extends ChangeNotifier {
     try {
       final prefs = await SharedPreferences.getInstance();
       _roundStats = prefs.getBool(_roundStatsKey) ?? false;
+      _isDarkModeOverride = prefs.getBool(_darkModeKey);
       final raw = prefs.getString(_storageKey);
       if (raw == null) {
         _recalculate();
@@ -80,6 +84,13 @@ class KitState extends ChangeNotifier {
     notifyListeners();
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_roundStatsKey, value);
+  }
+
+  Future<void> setDarkMode(bool isDark) async {
+    _isDarkModeOverride = isDark;
+    notifyListeners();
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_darkModeKey, isDark);
   }
 
   void addLayer(ArmorLayer layer) {
