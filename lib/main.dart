@@ -795,6 +795,8 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
   final List<ConfiguredPart> _selectedParts = [];
   final Set<String> _expandedZoneGroups = {};
   final Set<String> _expandedDrNodes = {};
+  final Set<String> _unlinkedNodes = {};
+  final Map<String, ConfiguredPart> _groupBaselines = {};
   bool _isUniformMaterial = true;
   bool _tacticalWebbing = false;
   bool _insertedInPrev = false;
@@ -834,8 +836,9 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
           _expandedZoneGroups.add(entry.key);
         }
       }
-      _autoExpandOverriddenBranches(_drForest);
       _syncAndRevalidate();
+      _initUnlinkedNodesFromParts();
+      _autoExpandOverriddenBranches(_drForest);
     }
   }
 
@@ -904,6 +907,8 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     final names = zoneNames.toSet();
     final hasVitals = _selectedParts.any((p) => p.partName == 'Vitals (Trauma Plate)');
     final vitalsArea = bodyPartsMap['Vitals (Trauma Plate)']?.area ?? 0.0;
+    final hasEyes = _selectedParts.any((p) => p.partName == 'Eyes');
+    final eyesArea = bodyPartsMap['Eyes']?.area ?? 0.0;
     double sum = 0.0;
     for (final name in names) {
       final isSelected = _selectedParts.any((p) => p.partName == name);
@@ -915,6 +920,14 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
           sum += (area - vitalsArea).clamp(0.0, area);
         } else if (hasVitals) {
           sum += vitalsArea;
+        }
+      } else if (name == 'Face') {
+        if (isSelected && hasEyes) {
+          sum += area;
+        } else if (isSelected) {
+          sum += (area - eyesArea).clamp(0.0, area);
+        } else if (hasEyes) {
+          sum += eyesArea;
         }
       } else if (isSelected) {
         sum += area;
@@ -979,7 +992,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       for (final sibling in node.allLeaves) {
         if (sibling == leafName) continue;
         final existing = _findPart(sibling);
-        if (existing != null && !existing.isOverridden) return existing;
+        if (existing != null) return existing;
       }
       return null;
     }
@@ -1061,7 +1074,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
   void _toggleGroup(String groupName) {
     final leaves = _groupLeafZones[groupName];
     if (leaves == null) return;
-    final targets = groupName == 'Full Suit (no H/F)'
+    final targets = (groupName == 'Full Suit (no H/F)' || groupName == 'Torso')
         ? [...leaves, 'Vitals (Trauma Plate)']
         : leaves;
     setState(() {
@@ -1076,7 +1089,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         if (groupName == 'Full Suit (no H/F)') {
           _expandedZoneGroups.addAll(const ['Torso', 'Chest', 'Abdomen', 'Arms', 'Legs']);
         } else if (groupName == 'Torso') {
-          _expandedZoneGroups.addAll(const ['Torso', 'Abdomen']);
+          _expandedZoneGroups.addAll(const ['Torso', 'Chest', 'Abdomen']);
         } else {
           _expandedZoneGroups.add(groupName);
         }
@@ -1168,11 +1181,12 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     final anyChildSelected = children.any((n) => _selectedParts.any((p) => p.partName == n));
     final isExpanded = _expandedZoneGroups.contains(parentName);
 
-    final label = parentName == 'Chest'
-        ? _dynamicAreaLabel(parentName, const ['Chest'])
+    final isDynamicOverlay = parentName == 'Chest' || parentName == 'Face';
+    final label = isDynamicOverlay
+        ? _dynamicAreaLabel(parentName, [parentName])
         : '${spec.name} (${_fmtArea(spec.area)})';
-    final reserveLabel = parentName == 'Chest'
-        ? _maxAreaLabel(parentName, const ['Chest'])
+    final reserveLabel = isDynamicOverlay
+        ? _maxAreaLabel(parentName, [parentName])
         : null;
 
     return _buildInlineGroup(
@@ -1256,102 +1270,187 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     return result;
   }
 
-  void _applyGroupUpdate(_DrHierarchyNode groupNode, ConfiguredPart updated) {
-    final targets = groupNode.allLeaves.toSet();
-    final isRoot = _drForest.any((r) => r.name == groupNode.name);
+  /// Сравнивает две уже адаптированные (clamped) части по их реальным параметрам.
+  bool _sameAdaptedPart(ConfiguredPart a, ConfiguredPart b) {
+    return a.material == b.material &&
+        a.construction == b.construction &&
+        a.dr == b.dr &&
+        a.hardened == b.hardened &&
+        a.tag == b.tag;
+  }
 
-    setState(() {
-      for (int i = 0; i < _selectedParts.length; i++) {
-        final p = _selectedParts[i];
-        if (!targets.contains(p.partName) || p.isOverridden) continue;
+  /// Выбирает базовую конфигурацию группы (самая частая среди её подзон;
+  /// при равенстве приоритет у самой зоны-родителя).
+  ConfiguredPart _pickGroupBaseline(_DrHierarchyNode node, List<ConfiguredPart> leaves) {
+    final counts = <String, int>{};
+    final samples = <String, ConfiguredPart>{};
+    for (final p in leaves) {
+      final key = '${p.material.name}|${p.construction.name}|${p.dr}|${p.hardened}|${p.tag}';
+      counts[key] = (counts[key] ?? 0) + 1;
+      samples.putIfAbsent(key, () => p);
+    }
+    String? bestKey;
+    int bestCount = -1;
+    final own = leaves.where((p) => p.partName == node.name);
+    final ownKey = own.isNotEmpty
+        ? '${own.first.material.name}|${own.first.construction.name}|${own.first.dr}|${own.first.hardened}|${own.first.tag}'
+        : null;
+    counts.forEach((key, count) {
+      if (count > bestCount || (count == bestCount && key == ownKey)) {
+        bestCount = count;
+        bestKey = key;
+      }
+    });
+    return samples[bestKey] ?? leaves.first;
+  }
 
-        final spec = bodyPartsMap[p.partName]!;
-        final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
-        final nextMat = mats.contains(updated.material) ? updated.material : p.material;
-        final consts = ArmorCalculatorService.getValidConstructionsForParts([spec], nextMat);
-        final nextConst = consts.contains(updated.construction) ? updated.construction : p.construction;
+  ConfiguredPart _adaptPartToTarget(ConfiguredPart p, ConfiguredPart target) {
+    final spec = bodyPartsMap[p.partName]!;
+    final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
+    final nextMat = mats.contains(target.material) ? target.material : p.material;
+    final consts = ArmorCalculatorService.getValidConstructionsForParts([spec], nextMat);
+    final nextConst = consts.contains(target.construction) ? target.construction : p.construction;
 
-        final minDr = ArmorCalculatorService.getMinDr(nextMat);
-        final maxDr = ArmorCalculatorService.getMaxDr(nextMat, nextConst, spec);
-        final nextDr = maxDr >= minDr ? updated.dr.clamp(minDr, maxDr) : minDr;
+    final minDr = ArmorCalculatorService.getMinDr(nextMat);
+    final maxDr = ArmorCalculatorService.getMaxDr(nextMat, nextConst, spec);
+    final nextDr = maxDr >= minDr ? target.dr.clamp(minDr, maxDr) : minDr;
 
-        String nextTag = p.tag;
-        double nextMult = p.mult;
-        if (spec.type == 'fb' && {'Front', 'Back', 'Full'}.contains(updated.tag)) {
-          nextTag = updated.tag;
-          nextMult = nextTag == 'Full' ? 1.0 : 0.5;
-        } else if (spec.type == 'pair') {
-          if (updated.tag == 'Single') {
-            nextTag = 'Single';
-            nextMult = 0.5;
-          } else if (updated.tag == 'Pair' || updated.tag == 'Full') {
-            nextTag = 'Pair';
-            nextMult = 1.0;
+    String nextTag = p.tag;
+    double nextMult = p.mult;
+    if (spec.type == 'fb' && {'Front', 'Back', 'Full'}.contains(target.tag)) {
+      nextTag = target.tag;
+      nextMult = nextTag == 'Full' ? 1.0 : 0.5;
+    } else if (spec.type == 'pair') {
+      if (target.tag == 'Single') {
+        nextTag = 'Single';
+        nextMult = 0.5;
+      } else if (target.tag == 'Pair' || target.tag == 'Full') {
+        nextTag = 'Pair';
+        nextMult = 1.0;
+      }
+    }
+
+    return p.copyWith(
+      dr: nextDr,
+      material: nextMat,
+      construction: nextConst,
+      hardened: nextMat.canHardened ? target.hardened : 0,
+      tag: nextTag,
+      mult: nextMult,
+      isOverridden: false,
+    );
+  }
+
+  /// Однократно заполняет _unlinkedNodes при открытии сохранённого слоя.
+  /// Сравнивает с адаптированной версией предка, чтобы clamp по maxDr не
+  /// считался ручным отвязыванием.
+  void _initUnlinkedNodesFromParts() {
+    _unlinkedNodes.clear();
+    _groupBaselines.clear();
+
+    void visit(_DrHierarchyNode node, {int depth = 0, ConfiguredPart? parentBaseline}) {
+      final leaves = node.allLeaves.map(_findPart).whereType<ConfiguredPart>().toList();
+      if (leaves.isEmpty) return;
+
+      if (node.isLeaf) {
+        final p = leaves.first;
+        if (depth > 0 && parentBaseline != null) {
+          final adapted = _adaptPartToTarget(p, parentBaseline);
+          if (!_sameAdaptedPart(p, adapted)) {
+            _unlinkedNodes.add(node.name);
           }
         }
-
-        _selectedParts[i] = p.copyWith(
-          dr: nextDr,
-          material: nextMat,
-          construction: nextConst,
-          hardened: nextMat.canHardened ? updated.hardened : 0,
-          tag: nextTag,
-          mult: nextMult,
-          isOverridden: !isRoot,
-        );
+        return;
       }
+
+      final activeChildren = node.children
+          .where((c) => c.allLeaves.any((l) => _selectedParts.any((p) => p.partName == l)))
+          .toList();
+      final ownPart = _findPart(node.name);
+      if (activeChildren.isEmpty && ownPart != null) {
+        if (depth > 0 && parentBaseline != null) {
+          final adapted = _adaptPartToTarget(ownPart, parentBaseline);
+          if (!_sameAdaptedPart(ownPart, adapted)) {
+            _unlinkedNodes.add(node.name);
+          }
+        }
+        return;
+      }
+      if (activeChildren.length == 1 && depth == 0 && ownPart == null) {
+        visit(activeChildren.first, depth: 0);
+        return;
+      }
+
+      final base = _pickGroupBaseline(node, leaves);
+      _groupBaselines[node.name] = base;
+
+      if (depth > 0 && parentBaseline != null) {
+        final adaptedGroup = _adaptPartToTarget(base, parentBaseline);
+        final ownDiff = ownPart != null && !_sameAdaptedPart(ownPart, _adaptPartToTarget(ownPart, parentBaseline));
+        final baseDiff = !_sameAdaptedPart(base, adaptedGroup);
+        if (ownDiff || baseDiff) {
+          _unlinkedNodes.add(node.name);
+        }
+      }
+
+      for (final child in activeChildren) {
+        visit(child, depth: depth + 1, parentBaseline: base);
+      }
+    }
+
+    for (final root in _resolveTopLevelDrNodes(_drForest)) {
+      visit(root);
+    }
+  }
+
+  /// Рекурсивно применяет [target] ко всем привязанным (не входящим в _unlinkedNodes)
+  /// потомкам [node]. Останавливается на отвязанных промежуточных узлах.
+  void _propagateToLinkedChildren(_DrHierarchyNode node, ConfiguredPart target) {
+    final ownIdx = _selectedParts.indexWhere((p) => p.partName == node.name);
+    if (ownIdx != -1) {
+      _selectedParts[ownIdx] = _adaptPartToTarget(_selectedParts[ownIdx], target);
+    }
+    for (final child in node.children) {
+      if (_unlinkedNodes.contains(child.name)) continue;
+      if (child.isLeaf) {
+        final idx = _selectedParts.indexWhere((p) => p.partName == child.name);
+        if (idx != -1) {
+          _selectedParts[idx] = _adaptPartToTarget(_selectedParts[idx], target);
+        }
+      } else {
+        _groupBaselines[child.name] = target;
+        _propagateToLinkedChildren(child, target);
+      }
+    }
+  }
+
+  void _applyGroupUpdate(
+    _DrHierarchyNode groupNode,
+    ConfiguredPart updated, {
+    required bool isRoot,
+  }) {
+    setState(() {
+      if (!isRoot) {
+        _unlinkedNodes.add(groupNode.name);
+      }
+      _groupBaselines[groupNode.name] = updated;
+      _propagateToLinkedChildren(groupNode, updated);
     });
   }
 
-  void _resetBranchOverrides(_DrHierarchyNode node) {
-    final targets = node.allLeaves.toSet();
-    ConfiguredPart? ref;
-    for (final p in _selectedParts) {
-      if (!targets.contains(p.partName) && !p.isOverridden) {
-        ref = p;
-        break;
-      }
-    }
-    ref ??= _selectedParts.firstWhere(
-      (p) => targets.contains(p.partName) && !p.isOverridden,
-      orElse: () => _selectedParts.firstWhere((p) => targets.contains(p.partName)),
-    );
-
+  /// Вариант А: возвращает привязку только для самого [node], обновляя его
+  /// и привязанных к нему потомков; явно отвязанные внуки остаются со своими значениями.
+  void _resetBranchOverrides(_DrHierarchyNode node, ConfiguredPart parentBaseline) {
     setState(() {
-      for (int i = 0; i < _selectedParts.length; i++) {
-        final p = _selectedParts[i];
-        if (!targets.contains(p.partName)) continue;
-
-        final spec = bodyPartsMap[p.partName]!;
-        final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
-        final nextMat = mats.contains(ref!.material) ? ref.material : p.material;
-        final consts = ArmorCalculatorService.getValidConstructionsForParts([spec], nextMat);
-        final nextConst = consts.contains(ref.construction) ? ref.construction : p.construction;
-
-        final minDr = ArmorCalculatorService.getMinDr(nextMat);
-        final maxDr = ArmorCalculatorService.getMaxDr(nextMat, nextConst, spec);
-        final nextDr = maxDr >= minDr ? ref.dr.clamp(minDr, maxDr) : minDr;
-
-        final defTag = spec.type == 'fb' ? 'Full' : (spec.type == 'pair' ? 'Pair' : 'Full');
-        String nextTag = defTag;
-        double nextMult = 1.0;
-        if (spec.type == 'fb' && {'Front', 'Back', 'Full'}.contains(ref.tag)) {
-          nextTag = ref.tag;
-          nextMult = nextTag == 'Full' ? 1.0 : 0.5;
-        } else if (spec.type == 'pair' && {'Single', 'Pair'}.contains(ref.tag)) {
-          nextTag = ref.tag;
-          nextMult = nextTag == 'Pair' ? 1.0 : 0.5;
+      _unlinkedNodes.remove(node.name);
+      if (!node.isLeaf) {
+        _groupBaselines[node.name] = parentBaseline;
+        _propagateToLinkedChildren(node, parentBaseline);
+      } else {
+        final idx = _selectedParts.indexWhere((p) => p.partName == node.name);
+        if (idx != -1) {
+          _selectedParts[idx] = _adaptPartToTarget(_selectedParts[idx], parentBaseline);
         }
-
-        _selectedParts[i] = p.copyWith(
-          dr: nextDr,
-          material: nextMat,
-          construction: nextConst,
-          hardened: nextMat.canHardened ? ref.hardened : 0,
-          tag: nextTag,
-          mult: nextMult,
-          isOverridden: false,
-        );
       }
     });
   }
@@ -1360,9 +1459,16 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     final consumed = <String>{};
     final result = <ConfiguredPart>[];
 
-    ConfiguredPart? tryCollapse(String groupName, List<String> leaves, {Set<String> forbid = const {}}) {
+    ConfiguredPart? tryCollapse(
+      String groupName,
+      List<String> leaves, {
+      List<String> optionalOverlays = const [],
+      List<String> nestedGroupNames = const [],
+    }) {
       if (leaves.any(consumed.contains)) return null;
-      if (forbid.any((ov) => _selectedParts.any((p) => p.partName == ov))) return null;
+      if (_unlinkedNodes.contains(groupName)) return null;
+      if (leaves.any(_unlinkedNodes.contains)) return null;
+      if (nestedGroupNames.any(_unlinkedNodes.contains)) return null;
 
       final items = <ConfiguredPart>[];
       for (final leaf in leaves) {
@@ -1370,7 +1476,15 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         if (p == null) return null;
         items.add(p);
       }
-      if (items.any((p) => p.isOverridden)) return null;
+
+      final matchedOverlays = <String>[];
+      for (final ov in optionalOverlays) {
+        final ovPart = _findPart(ov);
+        if (ovPart == null) continue;
+        if (_unlinkedNodes.contains(ov)) return null;
+        items.add(ovPart);
+        matchedOverlays.add(ov);
+      }
 
       final first = items.first;
       final spec = bodyPartsMap[groupName]!;
@@ -1407,6 +1521,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       if (!same) return null;
 
       consumed.addAll(leaves);
+      consumed.addAll(matchedOverlays);
       return ConfiguredPart(
         partName: groupName,
         mult: mult,
@@ -1418,10 +1533,20 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       );
     }
 
-    final fullSuit = tryCollapse('Full Suit (no H/F)', _groupLeafZones['Full Suit (no H/F)']!, forbid: const {'Vitals (Trauma Plate)'});
+    final fullSuit = tryCollapse(
+      'Full Suit (no H/F)',
+      _groupLeafZones['Full Suit (no H/F)']!,
+      optionalOverlays: const ['Vitals (Trauma Plate)'],
+      nestedGroupNames: const ['Torso', 'Chest', 'Abdomen', 'Arms', 'Legs'],
+    );
     if (fullSuit != null) result.add(fullSuit);
 
-    final torso = tryCollapse('Torso', _groupLeafZones['Torso']!, forbid: const {'Vitals (Trauma Plate)'});
+    final torso = tryCollapse(
+      'Torso',
+      _groupLeafZones['Torso']!,
+      optionalOverlays: const ['Vitals (Trauma Plate)'],
+      nestedGroupNames: const ['Chest', 'Abdomen'],
+    );
     if (torso != null) result.add(torso);
 
     final arms = tryCollapse('Arms', _groupLeafZones['Arms']!);
@@ -1454,13 +1579,35 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       }
 
       if (_sharedMaterial != null && _sharedConstruction != null) {
+        final effHardened = _sharedMaterial!.canHardened ? _sharedHardened : 0;
         for (int i = 0; i < _selectedParts.length; i++) {
           _selectedParts[i] = _selectedParts[i].copyWith(
             material: _sharedMaterial!,
             construction: _sharedConstruction!,
-            hardened: _sharedMaterial!.canHardened ? _sharedHardened : 0,
+            hardened: effHardened,
           );
         }
+        // Синхронизируем материал/конструкцию/упрочнение в _groupBaselines,
+        // сохраняя пользовательские DR и _unlinkedNodes.
+        _groupBaselines.updateAll((name, base) {
+          final spec = bodyPartsMap[name];
+          if (spec == null) {
+            return base.copyWith(
+              material: _sharedMaterial!,
+              construction: _sharedConstruction!,
+              hardened: effHardened,
+            );
+          }
+          final minDr = ArmorCalculatorService.getMinDr(_sharedMaterial!);
+          final maxDr = ArmorCalculatorService.getMaxDr(_sharedMaterial!, _sharedConstruction!, spec);
+          final clampedDr = maxDr >= minDr ? base.dr.clamp(minDr, maxDr) : minDr;
+          return base.copyWith(
+            material: _sharedMaterial!,
+            construction: _sharedConstruction!,
+            hardened: effHardened,
+            dr: clampedDr,
+          );
+        });
       }
     }
 
@@ -1512,30 +1659,86 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     );
   }
 
-  Widget _buildDrHierarchyWidget(_DrHierarchyNode node, {int depth = 0}) {
+  /// Эффективная площадь узла для отображения статов на карточке:
+  /// - для листа вычитаются перекрывающие его подзоны (Vitals из Chest, Eyes из Face);
+  /// - для группы суммируются только привязанные к ней листья (отвязанные
+  ///   потомки считаются отдельными зонами и в площадь предка не входят).
+  double _linkedEffectiveArea(_DrHierarchyNode node) {
+    double sum = 0.0;
+    final own = _findPart(node.name);
+    if (own != null) {
+      sum += ArmorCalculatorService.effectiveAreaForPart(own, _selectedParts);
+    }
+    for (final child in node.children) {
+      if (_unlinkedNodes.contains(child.name)) continue;
+      if (child.isLeaf) {
+        final cp = _findPart(child.name);
+        if (cp != null) {
+          sum += ArmorCalculatorService.effectiveAreaForPart(cp, _selectedParts);
+        }
+      } else {
+        sum += _linkedEffectiveArea(child);
+      }
+    }
+    return sum;
+  }
+
+  int _countUnlinkedLeaves(_DrHierarchyNode node) {
+    int count = 0;
+    for (final child in node.children) {
+      if (child.isLeaf) {
+        if (_findPart(child.name) != null && _unlinkedNodes.contains(child.name)) {
+          count++;
+        }
+      } else {
+        if (_unlinkedNodes.contains(child.name)) {
+          count += child.allLeaves.where((l) => _findPart(l) != null).length;
+        } else {
+          count += _countUnlinkedLeaves(child);
+        }
+      }
+    }
+    return count;
+  }
+
+  Widget _buildDrHierarchyWidget(
+    _DrHierarchyNode node, {
+    int depth = 0,
+    ConfiguredPart? parentBaseline,
+  }) {
     final leaves = node.allLeaves.map(_findPart).whereType<ConfiguredPart>().toList();
     if (leaves.isEmpty) return const SizedBox.shrink();
 
-    if (node.isLeaf) {
-      final p = leaves.first;
+    Widget buildLeafCard(ConfiguredPart p) {
       final idx = _selectedParts.indexWhere((e) => e.partName == p.partName);
+      final isUnlinked = depth > 0 && _unlinkedNodes.contains(node.name);
       return Padding(
         padding: EdgeInsets.only(left: depth * 14.0),
         child: _ZoneConfigCard(
           key: ValueKey('leaf_${p.partName}_$depth'),
           part: p,
+          effectiveArea: ArmorCalculatorService.effectiveAreaForPart(p, _selectedParts),
           campaignTl: widget.campaignTl,
           isUniformMaterial: _isUniformMaterial,
           isChildNode: depth > 0,
-          isOverridden: p.isOverridden,
-          onResetOverride: (depth > 0 && p.isOverridden) ? () => _resetBranchOverrides(node) : null,
+          isOverridden: isUnlinked,
+          onResetOverride: (isUnlinked && parentBaseline != null)
+              ? () => _resetBranchOverrides(node, parentBaseline)
+              : null,
           onChanged: (updated) {
             setState(() {
-              _selectedParts[idx] = updated.copyWith(isOverridden: depth > 0);
+              if (depth > 0) {
+                _unlinkedNodes.add(node.name);
+              }
+              _selectedParts[idx] = updated.copyWith(isOverridden: false);
             });
           },
         ),
       );
+    }
+
+    if (node.isLeaf) {
+      return buildLeafCard(leaves.first);
     }
 
     final hasOwnLeaf = _selectedParts.any((p) => p.partName == node.name);
@@ -1543,33 +1746,17 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         .where((c) => c.allLeaves.any((l) => _selectedParts.any((p) => p.partName == l)))
         .toList();
     if (activeChildren.isEmpty && hasOwnLeaf) {
-      final p = _findPart(node.name)!;
-      final idx = _selectedParts.indexWhere((e) => e.partName == p.partName);
-      return Padding(
-        padding: EdgeInsets.only(left: depth * 14.0),
-        child: _ZoneConfigCard(
-          key: ValueKey('leaf_${p.partName}_$depth'),
-          part: p,
-          campaignTl: widget.campaignTl,
-          isUniformMaterial: _isUniformMaterial,
-          isChildNode: depth > 0,
-          isOverridden: p.isOverridden,
-          onResetOverride: (depth > 0 && p.isOverridden) ? () => _resetBranchOverrides(node) : null,
-          onChanged: (updated) {
-            setState(() {
-              _selectedParts[idx] = updated.copyWith(isOverridden: depth > 0);
-            });
-          },
-        ),
-      );
+      return buildLeafCard(_findPart(node.name)!);
     }
     if (activeChildren.length == 1 && depth == 0 && !hasOwnLeaf) {
       return _buildDrHierarchyWidget(activeChildren.first, depth: 0);
     }
 
     final isExpanded = _expandedDrNodes.contains(node.name);
-    final hasOverride = leaves.any((p) => p.isOverridden);
-    final source = leaves.firstWhere((p) => !p.isOverridden, orElse: () => leaves.first);
+    final isSelfUnlinked = depth > 0 && _unlinkedNodes.contains(node.name);
+    final source = (!isSelfUnlinked && parentBaseline != null)
+        ? parentBaseline
+        : (_groupBaselines[node.name] ?? _pickGroupBaseline(node, leaves));
 
     final spec = bodyPartsMap[node.name]!;
     final mats = ArmorCalculatorService.getValidMaterialsForParts([spec], widget.campaignTl);
@@ -1602,8 +1789,11 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       material: mat,
       construction: cType,
       hardened: mat.canHardened ? source.hardened : 0,
-      isOverridden: hasOverride,
     );
+
+    final unlinkedDescCount = _countUnlinkedLeaves(node);
+    final showOverride = isSelfUnlinked || unlinkedDescCount > 0;
+    final canReset = isSelfUnlinked && parentBaseline != null;
 
     return Padding(
       padding: EdgeInsets.only(left: depth * 14.0),
@@ -1613,13 +1803,14 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
           _ZoneConfigCard(
             key: ValueKey('group_${node.name}_$depth'),
             part: synthetic,
+            effectiveArea: _linkedEffectiveArea(node),
             campaignTl: widget.campaignTl,
             isUniformMaterial: _isUniformMaterial,
             isGroupHeader: true,
             isChildNode: depth > 0,
             isExpanded: isExpanded,
-            isOverridden: hasOverride,
-            overriddenCount: leaves.where((p) => p.isOverridden).length,
+            isOverridden: showOverride,
+            overriddenCount: isSelfUnlinked ? leaves.length : unlinkedDescCount,
             totalChildrenCount: leaves.length,
             onToggleExpand: () {
               setState(() {
@@ -1630,11 +1821,17 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
                 }
               });
             },
-            onResetOverride: hasOverride ? () => _resetBranchOverrides(node) : null,
-            onChanged: (updated) => _applyGroupUpdate(node, updated),
+            onResetOverride: canReset ? () => _resetBranchOverrides(node, parentBaseline) : null,
+            onChanged: (updated) => _applyGroupUpdate(node, updated, isRoot: depth == 0),
           ),
           if (isExpanded)
-            ...activeChildren.map((child) => _buildDrHierarchyWidget(child, depth: depth + 1)),
+            ...activeChildren.map(
+              (child) => _buildDrHierarchyWidget(
+                child,
+                depth: depth + 1,
+                parentBaseline: synthetic,
+              ),
+            ),
         ],
       ),
     );
@@ -1834,6 +2031,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
 
 class _ZoneConfigCard extends StatefulWidget {
   final ConfiguredPart part;
+  final double? effectiveArea;
   final int campaignTl;
   final bool isUniformMaterial;
   final ValueChanged<ConfiguredPart> onChanged;
@@ -1849,6 +2047,7 @@ class _ZoneConfigCard extends StatefulWidget {
   const _ZoneConfigCard({
     super.key,
     required this.part,
+    this.effectiveArea,
     required this.campaignTl,
     required this.isUniformMaterial,
     required this.onChanged,
@@ -1897,7 +2096,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
   @override
   void didUpdateWidget(covariant _ZoneConfigCard oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.part != widget.part) {
+    if (oldWidget.part != widget.part || oldWidget.effectiveArea != widget.effectiveArea) {
       _syncTextsFromPart(widget.part);
     }
   }
@@ -1913,6 +2112,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
       constType: p.construction,
       campaignTl: widget.campaignTl,
       hardened: p.hardened,
+      areaOverride: widget.effectiveArea,
     );
 
     if (!_drFocus.hasFocus) _drCtrl.text = p.dr.toString();
@@ -1964,10 +2164,13 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
     final spec = bodyPartsMap[p.partName]!;
     final val = _parseNumber(_weightCtrl.text);
     if (val != null && val > 0) {
+      final effMult = (widget.effectiveArea != null && spec.area > 0)
+          ? widget.effectiveArea! / spec.area
+          : p.mult;
       final newDr = ArmorCalculatorService.drFromWeight(
         targetWeight: val,
         part: spec,
-        mult: p.mult,
+        mult: effMult,
         mat: p.material,
         constType: p.construction,
       );
@@ -1982,10 +2185,13 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
     final spec = bodyPartsMap[p.partName]!;
     final val = _parseNumber(_priceCtrl.text);
     if (val != null && val > 0) {
+      final effMult = (widget.effectiveArea != null && spec.area > 0)
+          ? widget.effectiveArea! / spec.area
+          : p.mult;
       final newDr = ArmorCalculatorService.drFromPrice(
         targetPrice: val,
         part: spec,
-        mult: p.mult,
+        mult: effMult,
         mat: p.material,
         constType: p.construction,
         campaignTl: widget.campaignTl,

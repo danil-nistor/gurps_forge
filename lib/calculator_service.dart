@@ -115,6 +115,77 @@ class ArmorCalculatorService {
     return price.round().toString();
   }
 
+  static double _fbOverlapFactor(String parentTag, String childTag) {
+    if (parentTag == 'Full') {
+      return childTag == 'Full' ? 1.0 : 0.5;
+    }
+    if (childTag == 'Full') return 0.5;
+    return parentTag == childTag ? 0.5 : 0.0;
+  }
+
+  static double _pairOverlapFactor(String parentTag, String childTag) {
+    if (parentTag == 'Pair') {
+      return childTag == 'Pair' ? 1.0 : 0.5;
+    }
+    return 0.5;
+  }
+
+  /// Эффективная площадь части внутри одного слоя с вычитанием вложенных
+  /// подзон из того же слоя (включая Eyes внутри Face и Vitals внутри Chest).
+  static double effectiveAreaForPart(ConfiguredPart p, List<ConfiguredPart> layerParts) {
+    final spec = bodyPartsMap[p.partName];
+    if (spec == null) return 0.0;
+    final baseArea = spec.area * p.mult;
+
+    if (p.partName == 'Face') {
+      double deducted = 0.0;
+      for (final other in layerParts) {
+        if (other.partName == 'Eyes') {
+          final eSpec = bodyPartsMap[other.partName]!;
+          deducted += eSpec.area * other.mult;
+        }
+      }
+      return max(0.0, baseArea - deducted);
+    }
+
+    if (p.partName == 'Chest') {
+      double deducted = 0.0;
+      for (final other in layerParts) {
+        if (other.partName == 'Vitals (Trauma Plate)') {
+          final vSpec = bodyPartsMap[other.partName]!;
+          deducted += vSpec.area * _fbOverlapFactor(p.tag, other.tag);
+        }
+      }
+      return max(0.0, baseArea - deducted);
+    }
+
+    const groupDeductibleChildren = {
+      'Torso': {'Chest', 'Abdomen', 'Groin'},
+      'Arms': {'Shoulders', 'Upper Arms', 'Elbows', 'Forearms'},
+      'Legs': {'Thighs', 'Knees', 'Shins'},
+    };
+    final children = groupDeductibleChildren[p.partName];
+    if (children != null) {
+      double deducted = 0.0;
+      final hasChest = layerParts.any((o) => o.partName == 'Chest');
+      for (final other in layerParts) {
+        if (children.contains(other.partName)) {
+          final cSpec = bodyPartsMap[other.partName]!;
+          final overlap = spec.type == 'fb'
+              ? _fbOverlapFactor(p.tag, other.tag)
+              : _pairOverlapFactor(p.tag, other.tag);
+          deducted += cSpec.area * overlap;
+        } else if (p.partName == 'Torso' && other.partName == 'Vitals (Trauma Plate)' && !hasChest) {
+          final vSpec = bodyPartsMap[other.partName]!;
+          deducted += vSpec.area * _fbOverlapFactor(p.tag, other.tag);
+        }
+      }
+      return max(0.0, baseArea - deducted);
+    }
+
+    return baseArea;
+  }
+
   static (double weight, double price) calcPartStats({
     required BodyPartSpec part,
     required double mult,
@@ -124,8 +195,9 @@ class ArmorCalculatorService {
     required int campaignTl,
     required int hardened,
     bool roundStats = false,
+    double? areaOverride,
   }) {
-    final area = part.area * mult;
+    final area = areaOverride ?? (part.area * mult);
     final wRaw = area * mat.wm * constType.cw * dr;
     final effHardened = mat.canHardened ? hardened : 0;
     final pRaw = wRaw * mat.effectiveCm(campaignTl) * constType.cc * (1 + 0.5 * effHardened);
@@ -153,6 +225,7 @@ class ArmorCalculatorService {
         campaignTl: campaignTl,
         hardened: p.hardened,
         roundStats: roundStats,
+        areaOverride: effectiveAreaForPart(p, layer.parts),
       );
       wTotal += w;
       pTotal += price;
@@ -312,6 +385,7 @@ class ArmorCalculatorService {
           campaignTl: campaignTl,
           hardened: p.hardened,
           roundStats: roundStats,
+          areaOverride: effectiveAreaForPart(p, layer.parts),
         );
         totalWeight += w;
         totalPrice += price;
@@ -349,6 +423,7 @@ class ArmorCalculatorService {
           for (final side in sides) {
             addToZone('Chest', side, entry);
             addToZone('Abdomen', side, entry);
+            addToZone('Groin', side, entry);
           }
         } else if (spec.type == 'fb' && p.tag == 'Full') {
           addToZone(p.partName, 'Front', entry);
