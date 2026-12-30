@@ -64,8 +64,8 @@ const List<ArmorMaterial> allMaterials = [
 
 const Map<String, BodyPartSpec> bodyPartsMap = {
   'Skull':                 BodyPartSpec(name: 'Skull',                 area: 1.4,   type: 'fb',   maxInchMult: 2.0,  comfortMaxInch: 1.00,        comfortRigidInch: 0.35,        allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
-  'Face':                  BodyPartSpec(name: 'Face',                  area: 0.7,   type: 'full', maxInchMult: 1.5,  comfortMaxInch: 0.60,        comfortRigidInch: 0.20,        allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
-  'Eyes':                  BodyPartSpec(name: 'Eyes',                  area: 0.07,  type: 'pair', maxInchMult: 0.5,  comfortMaxInch: 0.25,        comfortRigidInch: 0.10,        allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
+  'Face':                  BodyPartSpec(name: 'Face',                  area: 0.7,   type: 'full', maxInchMult: 1.1,  comfortMaxInch: 0.40,        comfortRigidInch: 0.40,        allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
+  'Eyes':                  BodyPartSpec(name: 'Eyes',                  area: 0.07,  type: 'pair', maxInchMult: 0.5,  comfortMaxInch: 0.25,        comfortRigidInch: 0.25,        allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Neck':                  BodyPartSpec(name: 'Neck',                  area: 0.35,  type: 'fb',   maxInchMult: 0.5,  comfortMaxInch: 0.25,        comfortRigidInch: 0.10,        allowedConst: {'Fabric', 'Optimized Fabric', 'Segmented Plate'}),
   'Torso':                 BodyPartSpec(name: 'Torso',                 area: 7.0,   type: 'fb',   maxInchMult: 0.85, comfortMaxInch: 19.0 / 25.4, comfortRigidInch: 6.0 / 25.4,  allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
   'Chest':                 BodyPartSpec(name: 'Chest',                 area: 5.25,  type: 'fb',   maxInchMult: 1.0,  comfortMaxInch: 19.0 / 25.4, comfortRigidInch: 6.0 / 25.4,  allowedConst: {'Fabric', 'Optimized Fabric', 'Solid', 'Plate', 'Segmented Plate'}),
