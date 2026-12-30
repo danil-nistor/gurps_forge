@@ -364,9 +364,10 @@ class ArmorCalculatorService {
       final childKey = (childZone, childSub);
       final parentKey = (parentZone, parentSub);
       if (zoneMap.containsKey(childKey) && zoneMap.containsKey(parentKey)) {
+        final existingLayerNums = zoneMap[childKey]!.map((e) => e.layerNum).toSet();
         final combined = <ZoneLayerEntry>[
           ...zoneMap[childKey]!,
-          ...zoneMap[parentKey]!,
+          ...zoneMap[parentKey]!.where((e) => !existingLayerNums.contains(e.layerNum)),
         ]..sort((a, b) => a.layerNum.compareTo(b.layerNum));
         zoneMap[childKey] = combined;
       }
@@ -396,13 +397,25 @@ class ArmorCalculatorService {
       int indLayers = entries.where((e) => !e.isInserted).length;
       if (indLayers == 0) indLayers = 1;
 
+      final spec = bodyPartsMap[zName]!;
       final sumIn = entries.fold<double>(0.0, (s, e) => s + e.inch);
-      final comfortIn = bodyPartsMap[zName]!.comfortMaxInch;
+      final flexIn = entries
+          .where((e) => e.kind != 'rigid')
+          .fold<double>(0.0, (s, e) => s + e.inch);
+      final rigidIn = entries
+          .where((e) => e.kind == 'rigid')
+          .fold<double>(0.0, (s, e) => s + e.inch);
+      final comfortIn = spec.comfortFlexInch;
+      final comfortRigidIn = spec.comfortRigidInch;
+
+      final flexLoad = comfortIn > 0 ? flexIn / comfortIn : 0.0;
+      final rigidLoad = comfortRigidIn > 0 ? rigidIn / comfortRigidIn : 0.0;
+      final comfortLoad = flexLoad + rigidLoad;
 
       final layerPen = max(0, indLayers - 1);
       int overflowPen = 0;
-      if (sumIn > comfortIn) {
-        final overflowRatio = (sumIn - comfortIn) / comfortIn;
+      if (comfortLoad > 1.0) {
+        final overflowRatio = comfortLoad - 1.0;
         overflowPen = (overflowRatio / 0.20).ceil();
       }
 
@@ -426,7 +439,11 @@ class ArmorCalculatorService {
         extraDrByGroup: extraDrByGroup,
         damageTypeNote: _buildDamageTypeNote(entries),
         totalInch: sumIn,
+        flexInch: flexIn,
+        rigidInch: rigidIn,
         comfortInch: comfortIn,
+        comfortRigidInch: comfortRigidIn,
+        comfortLoad: comfortLoad,
         dxPenalty: zoneDx,
         holdoutPenalty: hPen,
         isUnhideable: isUnhide,
@@ -553,10 +570,13 @@ class ArmorCalculatorService {
 
     for (final z in result.zones) {
       final drText = z.drOther != z.drMain ? '${z.drMain}/${z.drOther}' : '${z.drMain}';
-      final sumMm = (z.totalInch * 25.4).toStringAsFixed(1);
-      final comfMm = (z.comfortInch * 25.4).toStringAsFixed(1);
+      final flexMm = (z.flexInch * 25.4).toStringAsFixed(1);
+      final flexLimMm = (z.comfortInch * 25.4).toStringAsFixed(1);
+      final rigidMm = (z.rigidInch * 25.4).toStringAsFixed(1);
+      final rigidLimMm = (z.comfortRigidInch * 25.4).toStringAsFixed(1);
+      final loadPct = (z.comfortLoad * 100).round();
       descBuffer.writeln(
-        '| ${z.zoneName} [${z.subZone}] | $drText${z.damageTypeNote} | $sumMm / $comfMm мм | -${z.dxPenalty} | ${z.holdoutStatus}',
+        '| ${z.zoneName} [${z.subZone}] | $drText${z.damageTypeNote} | $loadPct% (гибк. $flexMm/$flexLimMm, жёстк. $rigidMm/$rigidLimMm мм) | -${z.dxPenalty} | ${z.holdoutStatus}',
       );
     }
 

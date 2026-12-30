@@ -62,7 +62,8 @@ class BodyPartSpec {
   final double area;
   final String type; // 'fb' | 'pair' | 'full'
   final double maxInchMult;
-  final double comfortMaxInch;
+  final double comfortMaxInch; // Лимит комфорта для гибких слоёв (дюймы)
+  final double comfortRigidInch; // Лимит комфорта для жёстких слоёв (дюймы)
   final Set<String> allowedConst;
 
   const BodyPartSpec({
@@ -71,8 +72,13 @@ class BodyPartSpec {
     required this.type,
     required this.maxInchMult,
     required this.comfortMaxInch,
+    required this.comfortRigidInch,
     required this.allowedConst,
   });
+
+  double get comfortFlexInch => comfortMaxInch;
+  double comfortInchForKind(String kind) =>
+      kind == 'rigid' ? comfortRigidInch : comfortMaxInch;
 }
 
 class ConfiguredPart {
@@ -260,7 +266,11 @@ class ZoneSummary {
   final Map<String, int> extraDrByGroup;
   final String damageTypeNote;
   final double totalInch;
-  final double comfortInch;
+  final double flexInch;
+  final double rigidInch;
+  final double comfortInch; // Лимит комфорта для гибких слоёв (дюймы)
+  final double comfortRigidInch; // Лимит комфорта для жёстких слоёв (дюймы)
+  final double comfortLoad; // Нормированная нагрузка: flex/flexLimit + rigid/rigidLimit
   final int dxPenalty;
   final int holdoutPenalty;
   final bool isUnhideable;
@@ -275,7 +285,11 @@ class ZoneSummary {
     this.extraDrByGroup = const {},
     required this.damageTypeNote,
     required this.totalInch,
+    this.flexInch = 0.0,
+    this.rigidInch = 0.0,
     required this.comfortInch,
+    this.comfortRigidInch = 0.0,
+    this.comfortLoad = 0.0,
     required this.dxPenalty,
     required this.holdoutPenalty,
     required this.isUnhideable,

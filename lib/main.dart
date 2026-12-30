@@ -594,9 +594,12 @@ class _ZonesTab extends StatelessWidget {
       itemCount: result.zones.length,
       itemBuilder: (context, index) {
         final z = result.zones[index];
-        final sumMm = z.totalInch * 25.4;
-        final comfMm = z.comfortInch * 25.4;
-        final isOverComfort = sumMm > comfMm;
+        final flexMm = z.flexInch * 25.4;
+        final flexLimMm = z.comfortInch * 25.4;
+        final rigidMm = z.rigidInch * 25.4;
+        final rigidLimMm = z.comfortRigidInch * 25.4;
+        final loadPct = (z.comfortLoad * 100).round();
+        final isOverComfort = z.comfortLoad > 1.0;
         final drText = z.drOther != z.drMain ? '${z.drMain}/${z.drOther}' : '${z.drMain}';
 
         return Card(
@@ -610,7 +613,9 @@ class _ZonesTab extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Толщина: ${sumMm.toStringAsFixed(1)} / ${comfMm.toStringAsFixed(1)} мм'
+                  'Комфорт: $loadPct% '
+                  '(гибк. ${flexMm.toStringAsFixed(1)}/${flexLimMm.toStringAsFixed(1)} мм, '
+                  'жёстк. ${rigidMm.toStringAsFixed(1)}/${rigidLimMm.toStringAsFixed(1)} мм)'
                   '${isOverComfort ? " (превышен комфорт!)" : ""}',
                   style: TextStyle(color: isOverComfort ? Theme.of(context).colorScheme.error : null),
                 ),
@@ -704,7 +709,6 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       requiredLeaves: ['Face'],
       allLeaves: ['Face', 'Eyes'],
       children: [
-        _DrHierarchyNode(name: 'Face', requiredLeaves: ['Face'], allLeaves: ['Face']),
         _DrHierarchyNode(name: 'Eyes', requiredLeaves: ['Eyes'], allLeaves: ['Eyes']),
       ],
     ),
@@ -732,7 +736,6 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               requiredLeaves: ['Chest'],
               allLeaves: ['Chest', 'Vitals (Trauma Plate)'],
               children: [
-                _DrHierarchyNode(name: 'Chest', requiredLeaves: ['Chest'], allLeaves: ['Chest']),
                 _DrHierarchyNode(
                   name: 'Vitals (Trauma Plate)',
                   requiredLeaves: ['Vitals (Trauma Plate)'],
@@ -745,7 +748,6 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               requiredLeaves: ['Abdomen'],
               allLeaves: ['Abdomen', 'Groin'],
               children: [
-                _DrHierarchyNode(name: 'Abdomen', requiredLeaves: ['Abdomen'], allLeaves: ['Abdomen']),
                 _DrHierarchyNode(name: 'Groin', requiredLeaves: ['Groin'], allLeaves: ['Groin']),
               ],
             ),
@@ -898,24 +900,43 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
   double _sumArea(Iterable<String> zoneNames) =>
       zoneNames.fold<double>(0.0, (sum, name) => sum + (bodyPartsMap[name]?.area ?? 0.0));
 
-  double _selectedArea(Iterable<String> zoneNames) => zoneNames
-      .where((name) => _selectedParts.any((p) => p.partName == name))
-      .fold<double>(0.0, (sum, name) => sum + (bodyPartsMap[name]?.area ?? 0.0));
+  double _selectedArea(Iterable<String> zoneNames) {
+    final names = zoneNames.toSet();
+    final hasVitals = _selectedParts.any((p) => p.partName == 'Vitals (Trauma Plate)');
+    final vitalsArea = bodyPartsMap['Vitals (Trauma Plate)']?.area ?? 0.0;
+    double sum = 0.0;
+    for (final name in names) {
+      final isSelected = _selectedParts.any((p) => p.partName == name);
+      final area = bodyPartsMap[name]?.area ?? 0.0;
+      if (name == 'Chest') {
+        if (isSelected && hasVitals) {
+          sum += area;
+        } else if (isSelected) {
+          sum += (area - vitalsArea).clamp(0.0, area);
+        } else if (hasVitals) {
+          sum += vitalsArea;
+        }
+      } else if (isSelected) {
+        sum += area;
+      }
+    }
+    return sum;
+  }
 
   String _dynamicAreaLabel(String groupName, List<String> leaves) {
     final maxArea = _sumArea(leaves);
     final selArea = _selectedArea(leaves);
     if (selArea == 0 || (maxArea - selArea).abs() < 0.001) {
-      return groupName + ' (' + _fmtArea(maxArea) + ')';
+      return '$groupName (${_fmtArea(maxArea)})';
     }
-    return groupName + ' (' + _fmtArea(selArea) + '/' + _fmtArea(maxArea) + ')';
+    return '$groupName (${_fmtArea(selArea)}/${_fmtArea(maxArea)})';
   }
 
   String _maxAreaLabel(String groupName, List<String> leaves) {
     final maxArea = _sumArea(leaves);
     final maxStr = _fmtArea(maxArea);
     final widestSel = maxArea.toStringAsFixed(2);
-    return groupName + ' (' + widestSel + '/' + maxStr + ')';
+    return '$groupName ($widestSel/$maxStr)';
   }
 
   Widget _buildFixedWidthLabel(String label, String? reserveLabel) {
@@ -1040,17 +1061,20 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
   void _toggleGroup(String groupName) {
     final leaves = _groupLeafZones[groupName];
     if (leaves == null) return;
+    final targets = groupName == 'Full Suit (no H/F)'
+        ? [...leaves, 'Vitals (Trauma Plate)']
+        : leaves;
     setState(() {
       final allSelected = leaves.every((n) => _selectedParts.any((p) => p.partName == n));
       if (allSelected) {
-        _selectedParts.removeWhere((p) => leaves.contains(p.partName));
+        _selectedParts.removeWhere((p) => targets.contains(p.partName));
       } else {
-        for (final name in leaves) {
+        for (final name in targets) {
           final spec = bodyPartsMap[name];
           if (spec != null) _addPartIfAbsent(spec);
         }
         if (groupName == 'Full Suit (no H/F)') {
-          _expandedZoneGroups.addAll(const ['Torso', 'Abdomen', 'Arms', 'Legs']);
+          _expandedZoneGroups.addAll(const ['Torso', 'Chest', 'Abdomen', 'Arms', 'Legs']);
         } else if (groupName == 'Torso') {
           _expandedZoneGroups.addAll(const ['Torso', 'Abdomen']);
         } else {
@@ -1064,7 +1088,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
   Widget _buildZoneChip(BodyPartSpec spec, {bool compact = false}) {
     final isSelected = _selectedParts.any((p) => p.partName == spec.name);
     return FilterChip(
-      label: Text(spec.name + ' (' + _fmtArea(spec.area) + ')', style: _chipLabelStyle),
+      label: Text('${spec.name} (${_fmtArea(spec.area)})', style: _chipLabelStyle),
       selected: isSelected,
       showCheckmark: false,
       visualDensity: compact ? VisualDensity.compact : null,
@@ -1144,8 +1168,16 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
     final anyChildSelected = children.any((n) => _selectedParts.any((p) => p.partName == n));
     final isExpanded = _expandedZoneGroups.contains(parentName);
 
+    final label = parentName == 'Chest'
+        ? _dynamicAreaLabel(parentName, const ['Chest'])
+        : '${spec.name} (${_fmtArea(spec.area)})';
+    final reserveLabel = parentName == 'Chest'
+        ? _maxAreaLabel(parentName, const ['Chest'])
+        : null;
+
     return _buildInlineGroup(
-      label: spec.name + ' (' + _fmtArea(spec.area) + ')',
+      label: label,
+      reserveLabel: reserveLabel,
       isSelected: isParentSelected,
       isPartial: anyChildSelected && !isParentSelected,
       isExpanded: isExpanded,
@@ -1490,7 +1522,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       return Padding(
         padding: EdgeInsets.only(left: depth * 14.0),
         child: _ZoneConfigCard(
-          key: ValueKey('leaf_' + p.partName + '_' + depth.toString()),
+          key: ValueKey('leaf_${p.partName}_$depth'),
           part: p,
           campaignTl: widget.campaignTl,
           isUniformMaterial: _isUniformMaterial,
@@ -1506,10 +1538,32 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
       );
     }
 
+    final hasOwnLeaf = _selectedParts.any((p) => p.partName == node.name);
     final activeChildren = node.children
         .where((c) => c.allLeaves.any((l) => _selectedParts.any((p) => p.partName == l)))
         .toList();
-    if (activeChildren.length == 1 && depth == 0) {
+    if (activeChildren.isEmpty && hasOwnLeaf) {
+      final p = _findPart(node.name)!;
+      final idx = _selectedParts.indexWhere((e) => e.partName == p.partName);
+      return Padding(
+        padding: EdgeInsets.only(left: depth * 14.0),
+        child: _ZoneConfigCard(
+          key: ValueKey('leaf_${p.partName}_$depth'),
+          part: p,
+          campaignTl: widget.campaignTl,
+          isUniformMaterial: _isUniformMaterial,
+          isChildNode: depth > 0,
+          isOverridden: p.isOverridden,
+          onResetOverride: (depth > 0 && p.isOverridden) ? () => _resetBranchOverrides(node) : null,
+          onChanged: (updated) {
+            setState(() {
+              _selectedParts[idx] = updated.copyWith(isOverridden: depth > 0);
+            });
+          },
+        ),
+      );
+    }
+    if (activeChildren.length == 1 && depth == 0 && !hasOwnLeaf) {
       return _buildDrHierarchyWidget(activeChildren.first, depth: 0);
     }
 
@@ -1557,7 +1611,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _ZoneConfigCard(
-            key: ValueKey('group_' + node.name + '_' + depth.toString()),
+            key: ValueKey('group_${node.name}_$depth'),
             part: synthetic,
             campaignTl: widget.campaignTl,
             isUniformMaterial: _isUniformMaterial,
@@ -1597,7 +1651,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(titlePrefix + ' #' + widget.layerNumber.toString() + ' (ТУ ' + widget.campaignTl.toString() + ')'),
+        title: Text('$titlePrefix #${widget.layerNumber} (ТУ ${widget.campaignTl})'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -1667,7 +1721,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
               )
             else ...[
               DropdownButtonFormField<ArmorMaterial>(
-                key: ValueKey('shared_' + (_sharedMaterial?.name ?? 'none') + '_' + widget.campaignTl.toString()),
+                key: ValueKey('shared_${_sharedMaterial?.name ?? 'none'}_${widget.campaignTl}'),
                 isExpanded: true,
                 initialValue: _sharedMaterial,
                 icon: const Icon(Icons.keyboard_arrow_down),
@@ -1691,7 +1745,7 @@ class _LayerBuilderScreenState extends State<LayerBuilderScreen> {
                   return DropdownMenuItem(
                     value: m,
                     child: Text(
-                      m.name + ' [ТУ' + m.tl.toString() + '] — ' + m.drPerInch.toString() + ' DR/in, WM ' + m.wm.toString() + ', CM \$' + effCm.toString(),
+                      '${m.name} [ТУ${m.tl}] — ${m.drPerInch} DR/in, WM ${m.wm}, CM \$$effCm',
                       overflow: TextOverflow.ellipsis,
                     ),
                   );
@@ -1967,7 +2021,8 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
     final minDr = ArmorCalculatorService.getMinDr(p.material);
     final maxDr = ArmorCalculatorService.getMaxDr(p.material, p.construction, spec);
     final thickMm = (p.dr / p.material.drPerInch) * 25.4;
-    final comfMm = spec.comfortMaxInch * 25.4;
+    final isRigid = p.material.kind == 'rigid';
+    final comfMm = spec.comfortInchForKind(p.material.kind) * 25.4;
     final isOverComfort = thickMm > comfMm;
     final maxMm = (p.construction.maxInch * spec.maxInchMult) * 25.4;
 
@@ -2027,7 +2082,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
-                            'изменено подзон: ' + widget.overriddenCount.toString() + '/' + widget.totalChildrenCount.toString(),
+                            'изменено подзон: ${widget.overriddenCount}/${widget.totalChildrenCount}',
                             style: TextStyle(fontSize: 11, color: colors.onTertiaryContainer, fontWeight: FontWeight.w600),
                           ),
                         )
@@ -2088,7 +2143,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
             if (!widget.isUniformMaterial) ...[
               const SizedBox(height: 8),
               DropdownButtonFormField<ArmorMaterial>(
-                key: ValueKey('zone_' + p.partName + '_' + p.material.name + '_' + widget.campaignTl.toString()),
+                key: ValueKey('zone_${p.partName}_${p.material.name}_${widget.campaignTl}'),
                 isExpanded: true,
                 initialValue: zoneValidMats.contains(p.material) ? p.material : null,
                 icon: const Icon(Icons.keyboard_arrow_down),
@@ -2109,7 +2164,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                   return DropdownMenuItem(
                     value: m,
                     child: Text(
-                      m.name + ' [ТУ' + m.tl.toString() + '] — ' + m.drPerInch.toString() + ' DR/in, WM ' + m.wm.toString() + ', CM \$' + effCm.toString(),
+                      '${m.name} [ТУ${m.tl}] — ${m.drPerInch} DR/in, WM ${m.wm}, CM \$$effCm',
                       overflow: TextOverflow.ellipsis,
                     ),
                   );
@@ -2167,13 +2222,13 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
             const SizedBox(height: 8),
             if (maxDr < minDr)
               Text(
-                'Ошибка: макс. DR (' + maxDr.toString() + ') меньше минимального (' + minDr.toString() + ') для этой зоны!',
+                'Ошибка: макс. DR ($maxDr) меньше минимального ($minDr) для этой зоны!',
                 style: TextStyle(color: colors.error),
               )
             else ...[
               Row(
                 children: [
-                  Text('мин ' + minDr.toString(), style: Theme.of(context).textTheme.bodySmall),
+                  Text('мин $minDr', style: Theme.of(context).textTheme.bodySmall),
                   Expanded(
                     child: Slider(
                       value: p.dr.toDouble(),
@@ -2184,7 +2239,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                       onChanged: (val) => _applyNewDr(val.round()),
                     ),
                   ),
-                  Text('макс ' + maxDr.toString(), style: Theme.of(context).textTheme.bodySmall),
+                  Text('макс $maxDr', style: Theme.of(context).textTheme.bodySmall),
                 ],
               ),
               const SizedBox(height: 4),
@@ -2208,7 +2263,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       decoration: InputDecoration(
                         label: Text(
-                          'Толщ. (мм) | комф ' + comfMm.toStringAsFixed(1) + ' | макс ' + maxMm.toStringAsFixed(1),
+                          'Толщ. (мм) | комф ${isRigid ? 'жёстк.' : 'гибк.'} ${comfMm.toStringAsFixed(1)} | макс ${maxMm.toStringAsFixed(1)}',
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(color: isOverComfort ? colors.error : null),
                         ),
@@ -2254,7 +2309,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                   label: Text(
                     widget.isExpanded
                         ? 'Свернуть подзоны'
-                        : 'Настроить подзоны отдельно (' + widget.totalChildrenCount.toString() + ')',
+                        : 'Настроить подзоны отдельно (${widget.totalChildrenCount})',
                     style: const TextStyle(fontSize: 12),
                   ),
                   onPressed: widget.onToggleExpand,
@@ -2278,7 +2333,7 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
                 ),
               ),
               if (_showSubZones)
-                _NestedZonesTree(rootZoneName: p.partName, currentThickMm: thickMm),
+                _NestedZonesTree(rootZoneName: p.partName, currentThickMm: thickMm, materialKind: p.material.kind),
             ],
           ],
         ),
@@ -2290,10 +2345,12 @@ class _ZoneConfigCardState extends State<_ZoneConfigCard> {
 class _NestedZonesTree extends StatelessWidget {
   final String rootZoneName;
   final double currentThickMm;
+  final String materialKind;
 
   const _NestedZonesTree({
     required this.rootZoneName,
     required this.currentThickMm,
+    this.materialKind = 'flexible',
   });
 
   List<Widget> _buildChildren(
@@ -2309,7 +2366,7 @@ class _NestedZonesTree extends StatelessWidget {
     for (final childName in children) {
       final spec = bodyPartsMap[childName];
       if (spec == null) continue;
-      final childComfMm = spec.comfortMaxInch * 25.4;
+      final childComfMm = spec.comfortInchForKind(materialKind) * 25.4;
       final isOver = currentThickMm > childComfMm;
       final hasGrandChildren = zoneChildrenMap.containsKey(childName);
 
